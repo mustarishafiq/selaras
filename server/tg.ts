@@ -53,7 +53,7 @@ export function createTg(db: DB, { url: base = process.env.APP_URL ?? '', call =
     if (quiet(now)) return
     const due = `n.tg_at IS NULL AND n.read_at IS NULL AND n.kind<>'tg' AND n.created_at>$1::timestamptz-interval '24 hours' AND n.created_at>h.since AND (h.level='all' OR (h.level='important' AND n.kind=ANY($2::text[])))`
     const groups = await db.q(`SELECT u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name,h.chat_id FROM notifications n JOIN tg_chats h ON h.org_id=n.org_id AND h.user_id=n.user_id JOIN tg_config c ON c.org_id=n.org_id AND c.error IS NULL JOIN users u ON u.id=n.user_id JOIN orgs o ON o.id=n.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id
-      WHERE ${due} AND (h.sent_at IS NULL OR h.sent_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id,h.chat_id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])
+      WHERE has_mod(n.org_id,'chat') AND ${due} AND (h.sent_at IS NULL OR h.sent_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id,h.chat_id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])
     for (const u of groups as any[]) await db.tx(async t => {
       const got = await t.q(`UPDATE notifications n SET tg_at=$1::timestamptz FROM tg_chats h WHERE h.org_id=n.org_id AND h.user_id=n.user_id AND n.user_id=$3 AND n.org_id=$4 AND ${due} RETURNING n.id`, [now.toISOString(), URGENT, u.id, u.org_id]), { rows, home } = await noticeRows(t, u, got.map(x => x.id), url); if (!rows.length) return
       await t.q('UPDATE tg_chats SET sent_at=$1 WHERE org_id=$2 AND user_id=$3', [now.toISOString(), u.org_id, u.id])

@@ -1,5 +1,9 @@
+// Modul yang boleh dikunci. Papan, senarai, jadual, kalendar, carian, import dan export sentiasa terbuka, jadi data tidak pernah tersangkut.
+export const MODS = ['time', 'report', 'release', 'repeat', 'chat', 'repo', 'api'] as const
+export type Mod = typeof MODS[number]
+export const MOD_NAME: Record<Mod, string> = { time: 'Jejak masa', report: 'Laporan sprint', release: 'Versi', repeat: 'Kerja berulang', chat: 'WhatsApp dan Telegram', repo: 'GitHub dan GitLab', api: 'API dan webhook' }
 // Kiraan pelan dan bayaran. Semua harga dalam sen, dan masa dalam milisaat UTC.
-export type Plan = { id: number; name: string; month: number; year: number; people: number; gb: number; free: boolean; active: boolean }
+export type Plan = { id: number; name: string; month: number; year: number; people: number; gb: number; free: boolean; active: boolean; mods: Mod[] }
 export type Cycle = 'month' | 'year'
 export type Sub = { plan_id: number | null; until: number | null; rate: number }
 export const DAY = 864e5, GRACE = 7
@@ -11,10 +15,13 @@ export function addMonths(at: number, n: number) {
   d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime()
 }
 export const stateOf = (until: number | null, now: number): 'free' | 'ok' | 'grace' | 'ended' => until === null ? 'free' : now < until ? 'ok' : now < until + GRACE * DAY ? 'grace' : 'ended'
+// Bila langganan modul bermula: terus, selepas tempoh percuma tamat, atau null kalau pelan berbayar sudah merangkuminya.
+export const modStart = (p: { mods: string[]; state: string; until: number | null; rate: number }, m: string, now: number) => !p.mods.includes(m) || p.state === 'grace' ? now : p.state === 'ok' && p.rate === 0 ? p.until! : null
+// `credit` ialah baki modul yang kini termasuk dalam pelan baru.
 // Sambung pelan yang sama: tarikh lama diteruskan. Tukar pelan: bermula sekarang, dan baki lama ditukar menjadi hari tambahan.
-export function nextTerm(s: Sub, planId: number, amount: number, cycle: Cycle, now: number) {
+export function nextTerm(s: Sub, planId: number, amount: number, cycle: Cycle, now: number, credit = 0, start = now) {
   const same = s.plan_id === planId && s.until !== null && now < s.until + GRACE * DAY, left = Math.max(0, (s.until ?? 0) - now) / DAY
-  const from = same ? s.until! : now, end = addMonths(from, cycle === 'year' ? 12 : 1), credit = left * s.rate, extra = same ? 0 : Math.floor(credit / (amount / ((end - from) / DAY)))
+  const from = same ? s.until!  : start, end = addMonths(from, cycle === 'year' ? 12 : 1), worth = left * s.rate, extra = Math.floor(((same ? 0 : worth) + credit) / (amount / ((end - from) / DAY)))
   const until = end + extra * DAY
-  return { from, until, extra, rate: (credit + amount) / Math.max(1, (until - now) / DAY) }
+  return { from, until, extra, rate: (worth + credit + amount) / Math.max(1, (until - now) / DAY) }
 }

@@ -7,6 +7,7 @@ import { act, addDays, api, DAYS, dow, me, short, toast, useGet } from './lib.ts
 import { saveXlsx } from './export.ts'
 import { Empty, Face, Loading, Problem } from './ui.tsx'
 import { Beat, dur, Left, LogSheet, Meter, PickItem, startTimer, useTimer } from './time.tsx'
+import { can, Locked } from './lock.tsx'
 
 const monday = (d: string) => addDays(d, -((dow(d) + 6) % 7)), dn = (d: string) => lang === 'ms' && !dow(d) ? 'Ahd' : DAYS[dow(d)].slice(0, 3)
 const offDay = (d: string) => me().weekend.includes(dow(d)) ? T('Hari rehat') : me().holidays.find((h: any) => h.date === d)?.name
@@ -47,7 +48,8 @@ function Team({ from }: { from: string }) {
       {data.people.map((p: any) => <div className="tw-p" key={p.id}><div><Face name={p.name} id={p.id} size={34} /><b>{p.name}</b></div>{days.map(d => { const n = p.days[d] ?? 0; return <span key={d} className={'tw-c' + (offDay(d) ? ' off' : '') + (d === t ? ' now' : '') + (n > 480 ? ' hi' : '')} role="img" aria-label={`${DAYS[dow(d)]} ${short(d)}: ${dur(n)}`} style={{ '--t': n && n <= 480 ? `color-mix(in srgb,var(--pandan) ${Math.round(10 + n / 480 * 42)}%,var(--paper))` : undefined, '--f': n / peak } as CSSProperties} title={`${p.name}, ${DAYS[dow(d)]} ${short(d)}: ${dur(n)}`}><Num n={n} /><i><s /></i><small>{dn(d).slice(0, 1)}</small></span> })}<b className="ts-tot">{sum(p) ? dur(sum(p)) : <span className="muted">{T('Tiada rekod')}</span>}</b></div>)}<p className="tw-k"><span className="lg"><i />{T('Lebih 8 jam sehari')}</span><span className="sm">{T('Angka pada bar ialah jam')}</span></p></div>
     {data.projects.length > 0 && <section className="panel"><h2>{T('Ikut project')}</h2>{data.projects.map((p: any) => <div className="hbar" key={p.id} style={{ '--c': 'var(--pandan)' } as CSSProperties}><span><i className="sq" style={{ background: p.color }} />{p.name}</span><i style={{ width: `${p.mins / top * 100}%` }} /><b>{dur(p.mins)}</b></div>)}</section>}</>
 }
-export function TimePage({ open }: { open: (id: number) => void }) {
+export const TimePage = ({ open }: { open: (id: number) => void }) => can('time') ? <Sheets open={open} /> : <><header className="page-head"><h1>{T('Masa')}</h1></header><Locked m="time" /></>
+function Sheets({ open }: { open: (id: number) => void }) {
   const now = monday(me().today), [from, setFrom] = useState(now), [team, setTeam] = useState(false), { data } = useGet(`/time/week?from=${from}`), [pick, setPick] = useState(false), [log, setLog] = useState<any>(null), end = addDays(from, 6), lead = data?.lead
   return <div className="time"><header className="page-head"><h1>{T('Masa')}</h1><div className="acts">{team ? <button className="btn ghost" onClick={() => logsToExcel(`from=${from}&to=${end}`, `${T('Masa team')} ${from}`)}><FileSpreadsheet size={18} />{T('Muat turun Excel')}</button> : me().role !== 'viewer' && <button className="btn" onClick={() => setPick(true)}><Plus size={18} />{T('Catat masa')}</button>}</div></header>
     <div className="tools">{lead && <div className="seg-btn" role="group" aria-label={T('Masa siapa')}><button aria-pressed={!team} onClick={() => setTeam(false)}>{T('Saya')}</button><button aria-pressed={team} onClick={() => setTeam(true)}>{T('Team')}</button></div>}

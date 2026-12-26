@@ -10,6 +10,7 @@ import { Empty, Loading, Problem, Row, Sheet } from './ui.tsx'
 import { Line } from './project.tsx'
 import { Burn } from './burn.tsx'
 import { dur } from './time.tsx'
+import { can, LockDot, Locked } from './lock.tsx'
 
 type P = { p: any; items: any[]; open: (id: number) => void; filter: ReactNode }
 const say = (u: Unit, n: number) => u === 'estimate' ? dur(n) : u === 'points' ? T('{0} point', n) : T('{0} kerja', n), mini = (u: Unit) => (n: number) => u === 'estimate' ? String(hours(n)) : String(n)
@@ -39,8 +40,8 @@ export function Sprints({ p, items, open, filter }: P) {
   const sp = new URLSearchParams(useSearch()), [path, go] = useLocation(), rep = sp.get('laporan'), ran = p.sprints.filter((s: any) => s.state !== 'planned')
   const show = (v: string | null) => { const q = new URLSearchParams(location.search); if (v) q.set('laporan', v); else q.delete('laporan'); go(path + (q.size ? '?' + q : ''), { replace: true }) }
   const pick = ran.find((s: any) => String(s.id) === rep) ?? ran.find((s: any) => s.state === 'active') ?? ran.at(-1)
-  const seg = <div className="seg-btn" role="group" aria-label={T('Paparan sprint')}><button aria-pressed={!rep} onClick={() => show(null)}>{T('Rancang')}</button><button aria-pressed={!!rep} onClick={() => show(pick ? String(pick.id) : '0')}>{T('Laporan')}</button></div>
-  return rep ? <Report p={p} s={pick} ran={ran} seg={seg} show={show} open={open} /> : <Plan p={p} items={items} open={open} filter={filter} seg={seg} show={show} />
+  const seg = <div className="seg-btn" role="group" aria-label={T('Paparan sprint')}><button aria-pressed={!rep} onClick={() => show(null)}>{T('Rancang')}</button><button aria-pressed={!!rep} onClick={() => show(pick ? String(pick.id) : '0')}>{T('Laporan')}<LockDot m="report" /></button></div>
+  return rep && !can('report') ? <><div className="tools">{seg}</div><Locked m="report" /></> : rep ? <Report p={p} s={pick} ran={ran} seg={seg} show={show} open={open} /> : <Plan p={p} items={items} open={open} filter={filter} seg={seg} show={show} />
 }
 function Plan({ p, items, open, filter, seg, show }: P & { seg: ReactNode; show: (v: string | null) => void }) {
   const [form, setForm] = useState<any>(null), [end, setEnd] = useState<any>(null), live = p.sprints.filter((s: any) => s.state !== 'closed').sort((a: any, b: any) => +(b.state === 'active') - +(a.state === 'active') || a.id - b.id), w = p.can_write, busy = live.some((s: any) => s.state === 'active')

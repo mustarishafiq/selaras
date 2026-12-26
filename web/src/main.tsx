@@ -20,7 +20,8 @@ import { ItemSheet, NewItem } from './item.tsx'
 import { Offline, openPhone, Strips } from './phone.tsx'
 import { PlanStrip, Receipt } from './plan.tsx'
 import { badge, installed, resume, start } from './push.ts'
-import { timed, TimerBar } from './time.tsx'
+import { TimerBar } from './time.tsx'
+import { LockDot } from './lock.tsx'
 
 const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.HolidayPage }))), Account = lazy(() => import('./account.tsx').then(m => ({ default: m.Account }))), Reset = lazy(() => import('./account.tsx').then(m => ({ default: m.Reset })))
 const Auth = lazy(() => import('./auth.tsx').then(m => ({ default: m.Auth }))), Join = lazy(() => import('./auth.tsx').then(m => ({ default: m.Join })))
@@ -78,8 +79,8 @@ function Shell({ u }: { u: any }) {
   const orgs: MenuItem[] = u.orgs.map((o: any) => ({ label: o.name, icon: <Building2 />, now: o.id === u.org_id, on: () => { if (o.id !== u.org_id) swapTo(o.id) } }))
   const other = lang === 'ms' ? 'en' : 'ms', acc: MenuItem[] = [{ label: T('Akaun saya'), icon: <UserCog />, href: '/akaun' }, { label: T('Selaras di phone'), icon: <Smartphone />, on: openPhone }, { label: other === 'en' ? 'Switch to English' : 'Tukar ke Bahasa Melayu', icon: <Languages />, on: async () => { await act('PATCH', '/me', { lang: other }); setLang(other) } }, { label: T('Log keluar'), icon: <LogOut />, on: leave }]
   const here = Number(/^\/p\/(\d+)/.exec(path)?.[1]) || null, live = ps.filter((p: any) => !p.archived), list = live.filter((p: any) => p.name.toLowerCase().includes(find.toLowerCase()))
-  const main = write && live.some(timed) ? [...MAIN.slice(0, 2), TIME, ...MAIN.slice(2)] : MAIN
-  const link = ([h, l, I]: Nav) => <Link key={h} href={h} title={mini ? l : undefined} aria-current={on(h) ? 'page' : undefined}><I /><span>{l}</span></Link>
+  const main = write && live.some((p: any) => p.modules.includes('time')) ? [...MAIN.slice(0, 2), TIME, ...MAIN.slice(2)] : MAIN
+  const link = ([h, l, I]: Nav) => <Link key={h} href={h} title={mini ? l : undefined} aria-current={on(h) ? 'page' : undefined}><I /><span>{l}</span>{h === '/masa' && <LockDot m="time" />}</Link>
   return <div className={mini ? 'shell mini' : 'shell'}>
     <aside className="side">
       <div className="side-top"><Link href="/" className="brand" title={T('Kerja saya')}><img src="/icon.svg" alt="" width="36" height="36" /><span>Selaras<small>{u.org_name}</small></span></Link><button className="icon" aria-label={mini ? T('Luaskan menu') : T('Kecilkan menu')} title={mini ? T('Luaskan menu') : T('Kecilkan menu')} onClick={() => { localStorage.setItem('mini', mini ? '0' : '1'); setMini(!mini) }}>{mini ? <PanelLeftOpen /> : <PanelLeftClose />}</button></div>
@@ -100,7 +101,7 @@ function Shell({ u }: { u: any }) {
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></Suspense></main>
     <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/masa', '/pantau', '/permohonan', '/ahli', '/cuti', '/syarikat', '/pemilik', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
     {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun, warna dan log masuk')}</small></span></Link>
-      <nav className="more-grid" aria-label={T('Menu utama')}>{[...main.slice(2), ...ORG, ...(u.role === 'admin' ? [CO] : []), ...(u.owner ? [OWN] : [])].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I />{l}</Link>)}</nav>
+      <nav className="more-grid" aria-label={T('Menu utama')}>{[...main.slice(2), ...ORG, ...(u.role === 'admin' ? [CO] : []), ...(u.owner ? [OWN] : [])].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I /><span>{l}{h === '/masa' && <LockDot m="time" />}</span></Link>)}</nav>
       {!installed && <button className="more-me more-ph" onClick={() => { setMore(false); openPhone() }}><Smartphone /><span>{T('Selaras di phone')}<small>{T('Pasang dan hidupkan alert')}</small></span><ChevronRight /></button>}
       {u.orgs.length > 1 && <label className="row"><span>{T('Syarikat')}</span><select value={u.org_id} onChange={e => swapTo(+e.target.value)}>{u.orgs.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
       <div className="more-end"><LangPick save /><button className="btn ghost" onClick={leave}><LogOut size={17} />{T('Log keluar')}</button></div></div></Sheet>}

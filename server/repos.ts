@@ -78,7 +78,7 @@ export function repoRoutes(app: Hono<any>, { db, url, fail, body, num, project, 
     await db.tx(async t => {
       if (!(await t.q('SELECT 1 FROM repos WHERE id=$1 FOR UPDATE', [r.id])).length) return
       await t.q(`UPDATE repos SET seen_at=now(),error=NULL,name=coalesce(nullif($2,''),name),url=coalesce($3,url) WHERE id=$1`, [r.id, n.repo.name, n.repo.url])
-      const [p] = await t.q('SELECT * FROM projects WHERE id=$1 AND NOT archived', [r.project_id]); if (p) await apply(t, r, p, n)
+      const [p] = await t.q('SELECT * FROM projects WHERE id=$1 AND NOT archived AND has_mod(org_id,\'repo\')', [r.project_id]); if (p) await apply(t, r, p, n)
     })
     return c.json({ ok: true })
   })

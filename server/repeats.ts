@@ -7,7 +7,7 @@ import { fillTitle, firstDate, nextDate, shifted, type Rule } from '../shared/re
 const ruleOf = (r: any): Rule => ({ ...r.rule, start: r.start_date })
 // Cipta kerja berulang yang sudah sampai masa. Selamat dipanggil berulang kali dan oleh beberapa server.
 export async function runRepeats(db: DB, only?: number, now = new Date()) {
-  const d = today(now), list = await db.q(`SELECT r.id FROM repeats r JOIN projects p ON p.id=r.project_id WHERE r.enabled AND NOT p.archived AND r.next_date IS NOT NULL AND r.next_date-r.lead-7<=$1::date AND ($2::int IS NULL OR r.id=$2) ORDER BY r.id`, [d, only ?? null])
+  const d = today(now), list = await db.q(`SELECT r.id FROM repeats r JOIN projects p ON p.id=r.project_id WHERE r.enabled AND has_mod(p.org_id,'repeat') AND NOT p.archived AND r.next_date IS NOT NULL AND r.next_date-r.lead-7<=$1::date AND ($2::int IS NULL OR r.id=$2) ORDER BY r.id`, [d, only ?? null])
   for (const { id } of list) try { await db.tx(t => one(t, id, d)) } catch (e: any) {
     if (!e?.status) { console.error('Kerja berulang gagal:', e); continue }
     await db.tx(async t => {

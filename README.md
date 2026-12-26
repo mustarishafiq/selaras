@@ -186,8 +186,11 @@ Bayaran ditutup secara asal, jadi semua syarikat boleh guna Selaras tanpa had. B
 
 1. Isi `PLATFORM_ADMINS` dengan email anda, tetapkan `APP_URL` (HTTPS) dan `SECRET_KEY`, kemudian mulakan semula server. Email itu mesti sudah disahkan melalui PIN, Google atau reset password.
 2. Buka **Urus platform**, tab **Cara bayar**, dan sambungkan yang anda guna: Billplz, Bayarcash, senangPay, SecurePay, pindahan bank atau link bayaran sendiri. Mulakan dengan mod ujian; ia hanya nampak pada akaun pemilik.
-3. Semak harga dan had di tab **Pelan**, kemudian hidupkan suis bayaran. Syarikat yang sudah melebihi had percuma mendapat 30 hari.
+3. Semak harga dan had di tab **Pelan**, kemudian hidupkan suis bayaran. Semua syarikat sedia ada boleh guna setiap modul selama 30 hari.
 
+- Tujuh modul boleh dikunci: jejak masa, laporan sprint, versi, kerja berulang, WhatsApp dan Telegram, GitHub dan GitLab, serta API dan webhook. Pilih modul bagi setiap pelan di tab **Pelan**. Papan, jadual, import dan export sentiasa terbuka.
+- Modul yang berkunci tetap nampak. Admin boleh menaik taraf pelan atau melanggan modul itu sahaja, dan ahli boleh meminta admin. Kalau pelan baru sudah merangkumi modul yang dilanggan, bakinya menjadi hari tambahan.
+- Modul yang tamat ada 7 hari lagi sebelum berkunci. Data lama kekal dan muncul semula bila modul dibuka.
 - Harga tetap bagi setiap pelan, bukan bagi setiap orang. Bayaran dibuat di hadapan untuk sebulan atau setahun, tanpa potongan automatik.
 - Admin syarikat diingatkan 7 hari dan sehari sebelum tamat. Selepas tamat ada 7 hari lagi. Lepas itu syarikat kembali ke pelan percuma, dan hanya boleh membaca kalau ahlinya melebihi had percuma. Tiada data dipadam.
 - Bayaran hanya dikira selepas tandatangan penyedia dan jumlahnya disemak. Jumlah yang kurang masuk ke senarai **Perlu disahkan**.

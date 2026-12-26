@@ -1,6 +1,6 @@
 // Tetapan syarikat: satu tab untuk setiap saluran alert. Bahagian bawah ialah kad Alert di halaman Akaun.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Check, CircleCheck, KeyRound, Layers, Mail as MailI, MoreHorizontal, Pencil, Send, Smartphone, TriangleAlert, Unplug } from 'lucide-react'
+import { ArrowUpRight, Check, CircleCheck, KeyRound, Layers, Lock, Mail as MailI, MoreHorizontal, Pencil, Send, Smartphone, TriangleAlert, Unplug } from 'lucide-react'
 import { Link } from 'wouter'
 import { alertText, phoneOf, showPhone } from '../../shared/wa.ts'
 import { translate } from '../../shared/i18n.ts'
@@ -9,6 +9,7 @@ import { act, ago, api, me, qc, toast, useGet } from './lib.ts'
 import { ask, Menu, SheetFoot, type MenuItem } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 import { WaIcon, WaPage } from './wa.tsx'
+import { can, LockBtn, Locked } from './lock.tsx'
 import { PlanPage } from './plan.tsx'
 import { DeviceLine } from './phone.tsx'
 import { ApiIcon, HookIcon, HookPage, KeysPage } from './connect.tsx'
@@ -79,9 +80,10 @@ function MailForm({ now, onClose }: { now: any; onClose: () => void }) {
 export function Company({ ch }: { ch?: string }) {
   const u = me(), { data: s } = useGet(u.role === 'admin' ? '/channels' : null), tabs = u.plan ? [['pelan', T('Pelan'), Layers] as const, ...CH] : CH, now = tabs.find(x => x[0] === ch)?.[0] ?? 'whatsapp'
   if (u.role !== 'admin') return <Empty title={T('Hanya admin boleh ubah tetapan syarikat.')} />
+  const lock = { whatsapp: 'chat', telegram: 'chat', webhook: 'api', api: 'api' } as const, shut = (k: string) => k in lock && !can(lock[k as keyof typeof lock])
   const word: Record<string, string> = { ok: T('Aktif'), bad: T('Terhenti'), wait: T('Belum siap'), some: T('Ada kunci'), shut: T('Ditutup') }
-  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className={u.plan ? 'ch-tabs six' : 'ch-tabs'} aria-label={T('Bahagian tetapan')}>{tabs.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={k === 'pelan' ? u.plan.state === 'ended' || u.plan.state === 'grace' ? 'bad' : 'ok' : s?.[k] ?? ''}>{k === 'pelan' ? u.plan.state === 'grace' ? T('Sudah tamat') : TS(u.plan.name) : s ? k === 'webhook' && s[k] === 'bad' ? T('Ada masalah') : word[s[k]] ?? (k === 'webhook' || k === 'api' ? T('Belum digunakan') : T('Belum disambung')) : '\u00a0'}</small></span></Link>)}</nav>
-    {now === 'pelan' ? <PlanPage /> : now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : now === 'webhook' ? <HookPage /> : now === 'api' ? <KeysPage /> : <WaPage />}</>
+  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className={u.plan ? 'ch-tabs six' : 'ch-tabs'} aria-label={T('Bahagian tetapan')}>{tabs.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={k === 'pelan' ? u.plan.state === 'ended' || u.plan.state === 'grace' ? 'bad' : 'ok' : shut(k) ? 'lk-s' : s?.[k] ?? ''}>{shut(k) ? <><Lock size={13} />{T('Berkunci')}</> : k === 'pelan' ? u.plan.state === 'grace' ? T('Sudah tamat') : TS(u.plan.name) : s ? k === 'webhook' && s[k] === 'bad' ? T('Ada masalah') : word[s[k]] ?? (k === 'webhook' || k === 'api' ? T('Belum digunakan') : T('Belum disambung')) : '\u00a0'}</small></span></Link>)}</nav>
+    {now === 'pelan' ? <PlanPage /> : shut(now) ? <Locked m={lock[now as keyof typeof lock]} /> : now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : now === 'webhook' ? <HookPage /> : now === 'api' ? <KeysPage /> : <WaPage />}</>
 }
 
 // ---- Halaman Akaun
@@ -96,12 +98,13 @@ export function MyAlerts() {
   const joinTg = async () => { setBusy(true); const r = await act('POST', '/me/telegram'); if (r) setHref(r.href); setBusy(false) }
   return <section><h2>{T('Alert')}</h2><ul className="ch-list"><DeviceLine Line={Line} Level={Level} />
     <Line icon={<MailIcon />} name="Email" sub={u.mail_on ? u.email : none} act={!u.mail_on && adm ? setup('email') : u.mail_on && <Level name="Email" value={u.mail} save={save('PATCH', '/me', 'mail')} />} />
-    {w && (w.on || w.phone || adm) && <Line icon={<WaIcon />} name="WhatsApp" sub={w.phone ? <>{showPhone(w.phone)}{!w.on && <><br />{T('Tidak aktif sekarang')}</>}</> : w.on ? T('Belum disambung') : none}
+    {!can('chat') && u.role !== 'viewer' && <Line icon={<WaIcon />} name={T('WhatsApp dan Telegram')} sub={T('Tidak termasuk dalam pelan')} act={<LockBtn m="chat" />} />}
+    {can('chat') && w && (w.on || w.phone || adm) && <Line icon={<WaIcon />} name="WhatsApp" sub={w.phone ? <>{showPhone(w.phone)}{!w.on && <><br />{T('Tidak aktif sekarang')}</>}</> : w.on ? T('Belum disambung') : none}
       act={w.phone ? <Level name="WhatsApp" value={w.level} save={save('PATCH', '/me', 'wa')} /> : w.on ? !edit && !w.pending && <button className="btn ghost" onClick={() => setEdit(true)}>{T('Sambung')}</button> : setup('whatsapp')}
       menu={w.phone ? [...(w.on ? [{ label: T('Tukar nombor'), icon: <Pencil />, on: () => { setN(''); setEdit(true) } }] : []), { label: T('Buang nombor'), icon: <Unplug />, red: true, on: async () => { if (await ask(T('Buang nombor ini?'), T('Buang'), T('Alert tidak lagi dihantar ke WhatsApp anda.'))) act('DELETE', '/me/phone', undefined, T('Nombor dibuang')) } }] : undefined}>
       {w.pending ? <div className="wa-pend"><Smartphone /><div><b>{T('Semak WhatsApp di {0}', showPhone(w.pending))}</b><p>{T('Tekan link dalam mesej itu untuk mengesahkan nombor. Link sah 24 jam.')}</p><button className="link" onClick={() => act('POST', '/me/phone', { phone: '+' + w.pending }, T('Mesej dihantar'))}>{T('Hantar semula')}</button><button className="link" onClick={async () => { setWw(false); await act('DELETE', w.phone ? '/me/phone/pending' : '/me/phone') }}>{T('Batal')}</button></div></div>
         : edit && w.on && <form className="stack ch-form" onSubmit={async e => { e.preventDefault(); setBusy(true); await act('POST', '/me/phone', { phone: n }, T('Mesej dihantar')); setBusy(false) }}><Row label={T('Nombor WhatsApp')} hint={ok ? T('Mesej pengesahan akan dihantar ke {0}', showPhone(ok)) : T('Untuk nombor luar Malaysia, mula dengan + dan kod negara.')}><input required autoFocus type="tel" autoComplete="tel" inputMode="tel" placeholder="012-345 6789" value={n} onChange={e => setN(e.target.value)} /></Row><div className="form-end"><button type="button" className="btn ghost" onClick={() => setEdit(false)}>{T('Batal')}</button><button className="btn" disabled={busy || !ok}>{T('Sahkan nombor')}</button></div></form>}</Line>}
-    {t && (t.on || t.name || adm) && <Line icon={<TgIcon />} name="Telegram" sub={t.name ? <>{t.name}{!t.on && <><br />{T('Tidak aktif sekarang')}</>}</> : t.on ? T('Belum disambung') : none}
+    {can('chat') && t && (t.on || t.name || adm) && <Line icon={<TgIcon />} name="Telegram" sub={t.name ? <>{t.name}{!t.on && <><br />{T('Tidak aktif sekarang')}</>}</> : t.on ? T('Belum disambung') : none}
       act={t.name ? <Level name="Telegram" value={t.level} save={save('PATCH', '/me/telegram', 'level')} /> : t.on ? !(t.pending && href) && <button className="btn ghost" disabled={busy} onClick={joinTg}>{T('Sambung')}</button> : setup('telegram')}
       menu={t.name ? [{ label: T('Putuskan Telegram'), icon: <Unplug />, red: true, on: async () => { if (await ask(T('Putuskan Telegram anda?'), T('Putuskan'), T('Alert tidak lagi dihantar ke Telegram anda.'))) act('DELETE', '/me/telegram', undefined, T('Sambungan diputuskan')) } }] : undefined}>
       {t.pending && href && <div className="wa-pend"><Send /><div><b>{T('Tekan Start pada @{0}', t.bot)}</b><p>{T('Halaman ini bertukar sendiri selepas itu. Link sah 30 minit.')}</p><div className="form-end"><button className="btn ghost" onClick={async () => { setTw(false); setHref(''); await act('DELETE', '/me/telegram') }}>{T('Batal')}</button><a className="btn" href={href} target="_blank" rel="noreferrer">{T('Buka Telegram')}<ArrowUpRight size={16} /></a></div></div></div>}</Line>}</ul>

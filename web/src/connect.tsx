@@ -10,6 +10,7 @@ import { setTheme } from './theme.ts'
 import { Face, Loading, Problem, Row, Sheet, Weave } from './ui.tsx'
 import { CopyLine } from './repo.tsx'
 import { seen } from './channels.tsx'
+import { can, LockBtn } from './lock.tsx'
 
 export const HookIcon = ({ size = 24 }: { size?: number }) => <Webhook size={size} className="ch-mail" aria-hidden />
 export const ApiIcon = ({ size = 24 }: { size?: number }) => <Code size={size} className="ch-mail" aria-hidden />
@@ -98,7 +99,7 @@ export function KeysPage() {
     {add && <NewKey onClose={() => setAdd(false)} />}</div>
 }
 export function MyKeys() {
-  const { data: d } = useGet('/keys'), [add, setAdd] = useState(false); if (!d || (!d.open && !d.keys.length)) return null
+  const { data: d } = useGet('/keys'), [add, setAdd] = useState(false); if (!can('api')) return me().role === 'viewer' ? null : <section className="lk-row"><h2>{T('Kunci API')}</h2><LockBtn m="api" /></section>; if (!d || (!d.open && !d.keys.length)) return null
   return <section><div className="cn-kh"><h2>{T('Kunci API')}</h2><Link className="link" href="/dokumen-api">{T('Dokumentasi')}<ArrowUpRight size={15} /></Link></div>{d.keys.length ? <ul className="cn-keys">{d.keys.map((k: any) => <Key key={k.id} k={k} />)}</ul> : <p className="muted">{T('Untuk sambungkan Selaras dengan Google Sheets, n8n atau sistem sendiri.')}</p>}
     {d.open ? <button className="btn ghost" onClick={() => setAdd(true)}><Plus size={18} />{T('Kunci baru')}</button> : <p className="notice">{T('Admin telah menutup akses API untuk anda.')}</p>}{add && <NewKey onClose={() => setAdd(false)} />}</section>
 }

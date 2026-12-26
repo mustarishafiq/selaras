@@ -48,7 +48,7 @@ export function createHooks(db: DB, { url: base = process.env.APP_URL ?? '', cal
     const ev = await t.q(`DELETE FROM hook_events WHERE at IN(SELECT at FROM hook_events ORDER BY id LIMIT 500) RETURNING *,at::text stamp,coalesce(actor,CASE WHEN kind<>'comment' THEN (SELECT a.user_id FROM activity a WHERE a.item_id=hook_events.item_id AND a.created_at=hook_events.at AND a.user_id IS NOT NULL ORDER BY a.id LIMIT 1) END) by_id`)
     if (!ev.length) return
     ev.sort((a, b) => Number(a.id) - Number(b.id))
-    const hooks = await t.q('SELECT w.*,o.name org_name FROM webhooks w JOIN orgs o ON o.id=w.org_id WHERE w.enabled AND w.org_id=ANY($1::int[])', [[...new Set(ev.map(e => e.org_id))]]); if (!hooks.length) return
+    const hooks = await t.q('SELECT w.*,o.name org_name FROM webhooks w JOIN orgs o ON o.id=w.org_id WHERE w.enabled AND w.org_id=ANY($1::int[]) AND has_mod(w.org_id,\'api\')', [[...new Set(ev.map(e => e.org_id))]]); if (!hooks.length) return
     const jobs = new Map<string, any>()
     for (const e of ev) {
       const k = ['comment', 'asked', 'decided'].includes(e.kind) ? 'e' + e.id : e.item_id + '@' + e.stamp, j = jobs.get(k)
@@ -107,7 +107,7 @@ export function createHooks(db: DB, { url: base = process.env.APP_URL ?? '', cal
     tick: async () => {
       await fan()
       if (Date.now() - swept > 36e5) { swept = Date.now(); await db.q(`DELETE FROM hook_sends WHERE created_at<now()-interval '7 days' AND state<>'wait'`) }
-      const due = await db.q(`SELECT w.* FROM webhooks w WHERE w.enabled AND EXISTS(SELECT 1 FROM hook_sends s WHERE s.webhook_id=w.id AND s.state='wait' AND s.next_at<=now())`)
+      const due = await db.q(`SELECT w.* FROM webhooks w WHERE w.enabled AND has_mod(w.org_id,'api') AND EXISTS(SELECT 1 FROM hook_sends s WHERE s.webhook_id=w.id AND s.state='wait' AND s.next_at<=now())`)
       await Promise.all(due.filter(h => !busy.has(h.id)).slice(0, 20).map(async h => { busy.add(h.id); try { await deliver(h) } finally { busy.delete(h.id) } }))
     },
   }

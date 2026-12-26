@@ -6,9 +6,10 @@ import { lang, T } from './i18n.ts'
 import { act, me, short, toast, useGet } from './lib.ts'
 import { ask, DatePick, Menu, SheetFoot } from './controls.tsx'
 import { Empty, Face, Loading, Row, Sheet } from './ui.tsx'
+import { can } from './lock.tsx'
 
 export const dur = (m: number) => span(m, lang)
-export const timed = (p: any) => !!p?.modules?.includes('time')
+export const timed = (p: any) => !!p?.modules?.includes('time') && can('time')
 export const startTimer = async (id: number) => { const r = await act('POST', '/timer', { item_id: id }); if (r) toast(r.saved ? T('Timer bermula. {0} direkod untuk {1}.', dur(r.saved.mins), r.saved.code) : T('Timer bermula')) }
 // Saat dikira daripada server supaya jam peranti yang salah tak menjejaskan masa.
 export function useTimer() {

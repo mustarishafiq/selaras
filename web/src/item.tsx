@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Bell, BellOff, Trash2, Check, X, Ban, Plus } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, ago, me, patchItem, toast, useGet, short } from './lib.ts'
+import { can, LockBtn } from './lock.tsx'
 import { RepeatRow } from './repeat.tsx'
 import { EstimateInput, ItemTime, timed } from './time.tsx'
 import { Files, PickFiles, upload } from './files.tsx'
@@ -32,7 +33,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {i.approval && (i.approval.can_decide ? <ApprovalBox id={i.approval.id} text={T('{0} minta kelulusan untuk {1}.', i.approval.requested_name ?? T('Seseorang'), i.approval.status_name)} /> : <div className="approve"><p>{T('Menunggu kelulusan untuk')} {i.approval.status_name}.</p></div>)}
         {i.blocked && <div className="blockbox"><Ban size={18} /><p>{i.blocked}</p>{w && <button className="btn ghost" onClick={() => patchItem(id, { blocked: null })}>{T('Dah selesai')}</button>}</div>}
         <textarea className="desc" aria-label={T('Penerangan')} placeholder={w ? T('Tambah penerangan') : T('Tiada penerangan')} readOnly={!w} value={desc} onChange={e => setDesc(e.target.value)} onBlur={() => desc !== i.description && patchItem(id, { description: desc })} />
-        {timed(p) && <ItemTime key={i.id} i={i} p={p} />}
+        {p.modules.includes('time') && !can('time') && w && <section className="lk-row"><h3>{T('Masa')}</h3><LockBtn m="time" /></section>}{timed(p) && <ItemTime key={i.id} i={i} p={p} />}
         <Files i={i} write={w} manage={p.can_manage} />
         <Dev key={'d' + i.id} i={i} p={p} />
         {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
@@ -49,11 +50,11 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         <Row label={T('Jenis')}><select disabled={!w} value={i.type} onChange={e => patchItem(id, { type: e.target.value })}>{[...new Set([i.type, ...p.types])].map((t: any) => <option key={t}>{t}</option>)}</select></Row>
         <Row label={T('Keutamaan')}><select disabled={!w} value={i.priority} onChange={e => patchItem(id, { priority: +e.target.value })}>{PRIORITIES.map((x, n) => <option key={x} value={n}>{T(x)}</option>)}</select></Row>
         <Row label={T('Tarikh mula')}><DatePick disabled={!w} label={T('Tarikh mula')} value={i.start_date ?? null} onChange={d => patchItem(id, { start_date: d })} /></Row>
-        {!i.parent_id && <RepeatRow i={i} p={p} />}
+        {!i.parent_id && (can('repeat') ? <RepeatRow i={i} p={p} /> : w && <div className="row"><span>{T('Ulang')}</span><LockBtn m="repeat" /></div>)}
         {timed(p) && <div className="row"><span>{T('Anggaran')}</span><EstimateInput value={i.estimate} disabled={!w} onChange={n => patchItem(id, { estimate: n })} /></div>}
         {p.modules.includes('sprint') && <><Row label="Sprint"><select disabled={!w} value={i.sprint_id ?? ''} onChange={e => patchItem(id, { sprint_id: +e.target.value || null })}><option value="">Backlog</option>{p.sprints.filter((s: any) => s.state !== 'closed' || s.id === i.sprint_id).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Row>
           <div className="row"><span>Story point</span><FieldInput f={{ name: 'Story point', kind: 'number', hint: T('Kosong') }} disabled={!w} value={i.points} onChange={v => patchItem(id, { points: v })} /></div></>}
-        {p.modules.includes('release') && (() => { const now = p.releases.find((r: any) => r.id === i.release_id), l = p.releases.filter((r: any) => !r.released_on || r === now); return (l.length > 0 || w) && <Row label={T('Versi')} hint={now?.released_on ? T('Sudah keluar pada {0}', short(now.released_on)) : undefined}><select disabled={!w || !!now?.released_on} value={i.release_id ?? ''} onChange={e => patchItem(id, { release_id: +e.target.value || null })}><option value="">{T('Tiada versi')}</option>{l.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Row> })()}
+        {p.modules.includes('release') && !can('release') && w && <div className="row"><span>{T('Versi')}</span><LockBtn m="release" /></div>}{p.modules.includes('release') && can('release') && (() => { const now = p.releases.find((r: any) => r.id === i.release_id), l = p.releases.filter((r: any) => !r.released_on || r === now); return (l.length > 0 || w) && <Row label={T('Versi')} hint={now?.released_on ? T('Sudah keluar pada {0}', short(now.released_on)) : undefined}><select disabled={!w || !!now?.released_on} value={i.release_id ?? ''} onChange={e => patchItem(id, { release_id: +e.target.value || null })}><option value="">{T('Tiada versi')}</option>{l.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Row> })()}
         {p.fields.map((f: any) => <div className="row" key={f.id}><span>{f.name}{f.required && ' *'}</span><FieldInput f={{ ...f, hint: T('Kosong') }} disabled={!w} value={i.vals[f.id]} onChange={v => patchItem(id, { vals: { [f.id]: v } })} /></div>)}
         <div className="row"><span>Label</span><FieldInput f={{ name: T('Label, asingkan dengan koma'), kind: 'text', hint: T('Kosong') }} disabled={!w} value={i.labels.join(', ')} onChange={v => patchItem(id, { labels: String(v ?? '').split(',').map(s => s.trim()).filter(Boolean) })} /></div>
         <p className="by">{T('Dibuat oleh {0}, {1}', i.reporter_name ?? T('ahli lama'), ago(i.created_at))}</p>

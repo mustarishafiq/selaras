@@ -90,7 +90,7 @@ export function createWa(db: DB, { url: base = process.env.APP_URL ?? '', call =
     if (quiet(now)) return
     const due = `n.wa_at IS NULL AND n.read_at IS NULL AND n.kind<>'wa' AND n.created_at>$1::timestamptz-interval '24 hours' AND n.created_at>u.phone_at AND u.phone IS NOT NULL AND (u.wa='all' OR (u.wa='important' AND n.kind=ANY($2::text[])))`
     const groups = await db.q(`SELECT u.id,u.name,u.email,u.lang,u.phone,m.role,o.id org_id,o.name org_name FROM notifications n JOIN users u ON u.id=n.user_id JOIN orgs o ON o.id=n.org_id JOIN wa_config c ON c.org_id=o.id AND ${ready} JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id
-      WHERE ${due} AND (u.wa_at IS NULL OR u.wa_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])
+      WHERE has_mod(n.org_id,'chat') AND ${due} AND (u.wa_at IS NULL OR u.wa_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])
     for (const u of groups as (User & { phone: string })[]) await db.tx(async t => {
       const got = await t.q(`UPDATE notifications n SET wa_at=$1::timestamptz FROM users u WHERE u.id=n.user_id AND n.user_id=$3 AND n.org_id=$4 AND ${due} RETURNING n.id`, [now.toISOString(), URGENT, u.id, u.org_id]), { rows, home } = await noticeRows(t, u, got.map(x => x.id), url); if (!rows.length) return
       await t.q('UPDATE users SET wa_at=$1 WHERE id=$2', [now.toISOString(), u.id])
