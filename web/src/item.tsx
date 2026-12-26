@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Bell, BellOff, Trash2, Check, X, Ban, Plus } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, ago, me, patchItem, toast, useGet } from './lib.ts'
+import { RepeatRow } from './repeat.tsx'
 import { Files, PickFiles, upload } from './files.tsx'
 import { ask, DatePick, SheetFoot } from './controls.tsx'
 import { AssigneePick, DuePick, Face, FieldInput, Loading, Problem, Row, Sheet, StatusPill } from './ui.tsx'
@@ -44,6 +45,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         <Row label={T('Jenis')}><select disabled={!w} value={i.type} onChange={e => patchItem(id, { type: e.target.value })}>{[...new Set([i.type, ...p.types])].map((t: any) => <option key={t}>{t}</option>)}</select></Row>
         <Row label={T('Keutamaan')}><select disabled={!w} value={i.priority} onChange={e => patchItem(id, { priority: +e.target.value })}>{PRIORITIES.map((x, n) => <option key={x} value={n}>{T(x)}</option>)}</select></Row>
         <Row label={T('Tarikh mula')}><DatePick disabled={!w} label={T('Tarikh mula')} value={i.start_date ?? null} onChange={d => patchItem(id, { start_date: d })} /></Row>
+        {!i.parent_id && <RepeatRow i={i} p={p} />}
         {p.modules.includes('sprint') && <><Row label="Sprint"><select disabled={!w} value={i.sprint_id ?? ''} onChange={e => patchItem(id, { sprint_id: +e.target.value || null })}><option value="">Backlog</option>{p.sprints.filter((s: any) => s.state !== 'closed' || s.id === i.sprint_id).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Row>
           <div className="row"><span>Story point</span><FieldInput f={{ name: 'Story point', kind: 'number', hint: T('Kosong') }} disabled={!w} value={i.points} onChange={v => patchItem(id, { points: v })} /></div></>}
         {p.fields.map((f: any) => <div className="row" key={f.id}><span>{f.name}{f.required && ' *'}</span><FieldInput f={{ ...f, hint: T('Kosong') }} disabled={!w} value={i.vals[f.id]} onChange={v => patchItem(id, { vals: { [f.id]: v } })} /></div>)}

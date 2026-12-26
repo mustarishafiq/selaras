@@ -89,3 +89,14 @@ test('import: fail Excel biasa dan export Jira dipadankan sendiri', () => {
   assert.equal(locked({ ...proj, can_manage: false, statuses: [{ ...proj.statuses[0], next_ids: [2] }] }), true)
 })
 test('ralat baris import diterjemah sepenuhnya', () => { assert.equal(serverText('en', 'Baris 3: Vendor wajib diisi'), 'Row 3: Vendor is required') })
+import { fillTitle, nextDate, upcoming, type Rule } from '../shared/repeat.ts'
+test('kerja berulang: tarikh harian, mingguan, bulanan dan tahunan', () => {
+  const cal = { weekend: [0, 6], holidays: [{ date: '2027-02-08' }] }, r: Rule = { freq: 'month', every: 1, days: [], mode: 'date', day: 31, nth: 1, wday: 1, shift: 'none', start: '2027-01-31' }, up = (x: Partial<Rule>, n = 3, after = '2026-12-31') => upcoming({ ...r, ...x }, after, cal, n)
+  assert.deepEqual(up({}), ['2027-01-31', '2027-02-28', '2027-03-31']); assert.deepEqual(up({ day: 0, shift: 'before' }, 2), ['2027-01-29', '2027-02-26'])
+  assert.deepEqual(up({ day: 6, start: '2027-01-01', shift: 'after' }, 3), ['2027-01-06', '2027-02-09', '2027-03-08'])
+  assert.deepEqual(up({ mode: 'weekday', start: '2027-01-01' }), ['2027-01-04', '2027-02-01', '2027-03-01']); assert.deepEqual(up({ mode: 'weekday', nth: 0, wday: 5, start: '2027-01-01', every: 3 }, 2), ['2027-01-29', '2027-04-30'])
+  assert.deepEqual(up({ freq: 'week', every: 2, days: [1, 5], start: '2027-01-06' }, 4), ['2027-01-08', '2027-01-18', '2027-01-22', '2027-02-01'])
+  assert.deepEqual(up({ freq: 'day', start: '2027-02-05', shift: 'skip' }, 3), ['2027-02-05', '2027-02-09', '2027-02-10'])
+  assert.deepEqual(up({ freq: 'year', day: 29, start: '2027-02-01' }, 2), ['2027-02-28', '2028-02-29']); assert.equal(nextDate({ ...r, freq: 'week', days: [0], shift: 'skip' }, '2027-01-01', cal), null)
+  assert.deepEqual(upcoming({ ...r, day: 6, start: '2027-01-01', shift: 'before' }, '2027-02-05', cal, 1, null, '2027-02-06'), ['2027-03-05']); assert.equal(fillTitle('Closing {bulan} {tahun}', '2027-03-31', 'ms'), 'Closing Mac 2027'); assert.equal(fillTitle('{Month} {x}', '2027-03-31', 'en'), 'March {x}')
+})

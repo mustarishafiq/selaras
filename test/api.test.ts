@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
+import { runRepeats } from '../server/repeats.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { store } from '../server/files.ts'
 import { createServer } from 'node:net'
@@ -312,4 +313,26 @@ test('import: atomik, ikut akses dan kelulusan, satu alert, boleh dibatalkan', a
   // Staff tidak boleh import terus ke status yang perlu kelulusan atau tinggalkan field wajib.
   const q = await mk('finance', 'IMF', 'org'), v = { [q.fields[0].id]: 5 }; await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T', vals: v, status_id: q.statuses[2].id }] }, 400); await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T' }] }, 400); await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T', vals: v }] })
   const t = Date.now(); assert.equal((await admin('POST', url, { rows: Array.from({ length: 2000 }, (_, k) => ({ title: 'Kerja ' + k, assignee_id: sid })) })).n, 2000); assert.ok(Date.now() - t < 8000)
+})
+test('kerja berulang: cipta tepat masa sekali sahaja, akses, ralat dan jeda', async () => {
+  const st = client(); await st('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); const sid = (await st('GET', '/me')).id, meId = (await admin('GET', '/me')).id
+  const p = await mk('umum', 'RPT'), t0 = today(), url = `/projects/${p.id}/repeats`, items = () => admin('GET', `/projects/${p.id}/items`)
+  const rule = { freq: 'day', every: 7, days: [], mode: 'date', day: 1, nth: 1, wday: 1, shift: 'none' }, b = { rule, start_date: t0, until: null, lead: 0, length: 3, wait: false, template: { title: 'Lapor {tarikh}', assignee_id: meId, vals: {}, labels: ['x'], subs: [{ title: 'Kumpul data', assignee_id: sid }] } }
+  await outsider('POST', url, b, 404); await admin('POST', url, { ...b, rule: { ...rule, freq: 'week' } }, 400); await admin('POST', url, { ...b, until: addDays(t0, -1) }, 400)
+  const before = (await admin('GET', '/notifications')).length, { id } = await admin('POST', url, b); let l = await items()
+  assert.equal(l.length, 2); const i = l.find((x: any) => !x.parent_id), k = l.find((x: any) => x.parent_id); assert.match(i.title, /^Lapor \d+\/\d+\/\d{4}$/); assert.equal(i.due_date, t0); assert.equal(i.start_date, addDays(t0, -2)); assert.equal(i.repeat_id, id); assert.equal(k.assignee_id, sid); assert.equal((await admin('GET', '/notifications')).length, before + 1)
+  await Promise.all([runRepeats(db), runRepeats(db)]); assert.equal((await items()).length, 2)
+  await runRepeats(db, undefined, new Date(Date.now() + 5 * 864e5)); l = await items(); assert.equal(l.length, 4); assert.ok(l.some((x: any) => x.due_date === addDays(t0, 7)))
+  // Server tutup lama: hanya giliran terbaru dicipta.
+  await runRepeats(db, undefined, new Date(Date.now() + 40 * 864e5)); l = await items(); assert.equal(l.length, 6); assert.ok(l.some((x: any) => x.due_date === addDays(t0, 42)))
+  await st('PATCH', `/repeats/${id}`, { enabled: false }, 403); await admin('PATCH', `/repeats/${id}`, { enabled: false }); await runRepeats(db, undefined, new Date(Date.now() + 90 * 864e5)); assert.equal((await items()).length, 6)
+  await admin('DELETE', `/repeats/${id}`); assert.equal((await items()).length, 6)
+  // Daripada kerja sedia ada: kerja itu jadi giliran pertama. wait menahan giliran baru selagi ia belum siap.
+  const w = await admin('POST', `/projects/${p.id}/items`, { title: 'Semak', due_date: t0 }), { id: r2 } = await st('POST', url, { ...b, wait: true, item_id: w.id, template: { title: 'Semak', subs: [] } }); assert.equal((await items()).length, 7)
+  await st('POST', url, { ...b, item_id: w.id }, 400); await runRepeats(db, r2, new Date(Date.now() + 7 * 864e5)); assert.equal((await items()).length, 7)
+  await admin('PATCH', `/items/${w.id}`, { status_id: p.statuses.at(-1).id }); await runRepeats(db, r2, new Date(Date.now() + 14 * 864e5)); assert.equal((await items()).length, 8)
+  // Field wajib baru menghentikan jadual dan memberitahu, bukan gagal senyap.
+  await admin('POST', `/projects/${p.id}/fields`, { name: 'Kod', kind: 'text', options: [], required: true }); for (const x of await items()) if (x.repeat_id === r2) await db.q('UPDATE items SET done_at=now() WHERE id=$1', [x.id]); await runRepeats(db, r2, new Date(Date.now() + 21 * 864e5))
+  const [r] = (await admin('GET', url)).filter((x: any) => x.id === r2); assert.equal(r.enabled, false); assert.equal(r.error, 'Kod wajib diisi'); assert.ok((await st('GET', '/notifications')).some((n: any) => n.kind === 'repeat'))
+  await st('PATCH', `/repeats/${r2}`, { enabled: true }, 400)
 })

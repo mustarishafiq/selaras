@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { openDb } from './db.ts'
 import { createApp } from './app.ts'
 import { runAlerts } from './alerts.ts'
+import { runRepeats } from './repeats.ts'
 import { createMail, smtp } from './mail.ts'
 import { store } from './files.ts'
 import { googleEnv } from './auth.ts'
@@ -11,7 +12,7 @@ const out = smtp(), db = await openDb(), mail = createMail(db, out?.send ?? null
 const app = createApp(db, { mail, files, google: googleEnv() })
 app.use('*', serveStatic({ root: './web/dist' }))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))
-const alerts = () => runAlerts(db).catch(e => console.error('Alert gagal:', e))
+const alerts = async () => { await runRepeats(db).catch(e => console.error('Kerja berulang gagal:', e)); await runAlerts(db).catch(e => console.error('Alert gagal:', e)) }
 await alerts()
 setInterval(alerts, 10 * 60_000)
 setInterval(() => mail.tick().catch(e => console.error('Email gagal:', e)), 10_000)

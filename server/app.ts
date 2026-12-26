@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
+import { repeatRoutes } from './repeats.ts'
 import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
 import { MAX_IMPORT } from '../shared/import.ts'
@@ -66,14 +67,14 @@ async function item(db: DB, u: User, iid: number, write = false) {
   if (write && u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
   return i
 }
-const people = (db: DB, p: any) => db.q(`SELECT u.id,u.name,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.org_id=$1 AND ($2='org' OR m.role='admin' OR u.id=$3 OR EXISTS(SELECT 1 FROM project_members x WHERE x.project_id=$4 AND x.user_id=u.id)) ORDER BY u.name`, [p.org_id, p.visibility, p.lead_id, p.id])
+export const people = (db: DB, p: any) => db.q(`SELECT u.id,u.name,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.org_id=$1 AND ($2='org' OR m.role='admin' OR u.id=$3 OR EXISTS(SELECT 1 FROM project_members x WHERE x.project_id=$4 AND x.user_id=u.id)) ORDER BY u.name`, [p.org_id, p.visibility, p.lead_id, p.id])
 const log = (db: DB, iid: number, uid: number | null, text: string) => db.q('INSERT INTO activity(item_id,user_id,text) VALUES($1,$2,$3)', [iid, uid, text])
 const follow = (db: DB, iid: number, uid: number) => db.q('INSERT INTO followers VALUES($1,$2) ON CONFLICT DO NOTHING', [iid, uid])
-const notify = async (db: DB, u: User, to: (number | null)[], iid: number, kind: string, text: string) => {
+export const notify = async (db: DB, u: User, to: (number | null)[], iid: number, kind: string, text: string) => {
   for (const t of new Set(to)) if (t && t !== u.id) await db.q('INSERT INTO notifications(org_id,user_id,item_id,kind,text) VALUES($1,$2,$3,$4,$5)', [u.org_id, t, iid, kind, text])
 }
 
-const calendar = async (db: DB, org: number): Promise<Cal & { holidays: { date: string; name: string }[] }> => ({
+export const calendar = async (db: DB, org: number): Promise<Cal & { holidays: { date: string; name: string }[] }> => ({
   weekend: (await db.q('SELECT weekend FROM orgs WHERE id=$1', [org]))[0].weekend, holidays: await db.q('SELECT date,name FROM holidays WHERE org_id=$1 ORDER BY date', [org]),
 })
 // Pautan hanya dalam project yang sama, jadi sesiapa yang boleh ubah satu boleh ubah kedua-duanya.
@@ -150,7 +151,7 @@ async function runRules(db: DB, u: User, p: any, iid: number, event: string, sta
   }
 }
 const cleanValues = (fields: any[], vals: Record<string, any>) => Object.fromEntries(fields.filter(f => Object.hasOwn(vals, f.id)).map(f => [f.id, vals[f.id] === undefined || vals[f.id] === '' ? null : vals[f.id]]))
-function fieldError(fields: any[], vals: Record<string, any>, all: boolean) {
+export function fieldError(fields: any[], vals: Record<string, any>, all: boolean) {
   for (const f of fields) {
     const v = vals[f.id]; if (!Object.hasOwn(vals, f.id) && !all) continue
     if (v === undefined || v === null || v === '') { if (f.required) return `${f.name} wajib diisi`; continue }
@@ -524,6 +525,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     await db.tx(async t => { const q = new Map(); for (const x of b.items) ids.push(await createItem(t, u, p, x, q)); if (b.link) for (let k = 1; k < ids.length; k++) { await t.q('INSERT INTO links VALUES($1,$2)', [ids[k - 1], ids[k]]) }; await notifyBatch(t, u, q) })
     return c.json({ ids })
   })
+  repeatRoutes(app, { db, fail, body, num, project, item, itemPatch })
   // Import: semua baris masuk atau tiada langsung. Automation tidak dijalankan, dan setiap orang dapat satu alert ringkas sahaja.
   app.post('/api/projects/:id/import', async c => {
     const u = c.get('user'), p = await project(db, u, num(c), 'write'), boss = u.role === 'admin' || p.lead_id === u.id; limit('import:' + u.id, 30)

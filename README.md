@@ -47,6 +47,7 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `shared/i18n.ts` terjemahan. BM ialah bahasa sumber; ujian gagal kalau ada teks `T('...')` tanpa terjemahan Inggeris
 - `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
 - `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
+- `server/repeats.ts`, `shared/repeat.ts` kerja berulang
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
 - `shared/holidays.ts` cadangan cuti persekutuan. Tambah senarai tahun baru di sini setiap tahun selepas pengumuman rasmi
 - `web/src/theme.ts` satu warna pilihan pengguna menjadi set warna penuh yang cukup kontras
@@ -62,6 +63,14 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - **Password** masih boleh digunakan.
 - Cara log masuk hanya boleh ditambah atau dibuang dalam 15 minit selepas log masuk.
 - Bila pemilik email mengesahkan email buat kali pertama (PIN, Google atau link reset), password, passkey dan sesi yang dibuat sebelum itu dibuang. Ini menghalang orang lain mendaftar awal dengan email mereka.
+
+## Kerja berulang
+
+Menu tiga titik pada project, atau baris "Ulang" dalam sesuatu kerja. Diperiksa setiap 10 minit bersama alert.
+
+- Harian, mingguan (pilih hari), bulanan dan tahunan: tarikh tetap, hari terakhir, atau contohnya Isnin pertama. Tarikh yang jatuh pada cuti boleh dikekalkan, diawalkan, dilewatkan atau dilangkau.
+- `{bulan}`, `{tahun}` dan `{tarikh}` dalam tajuk diganti ikut giliran.
+- Kalau server lama tutup, hanya giliran terbaru dicipta. Kalau jadual tak boleh dicipta (contohnya ada field wajib baru), ia dihentikan dan pencipta serta ketua project diberitahu.
 
 ## Import dan export
 

@@ -1,21 +1,22 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
-import { ChevronLeft, ChevronRight, Plus, Search as SearchI, Settings, MessageSquare, ListTree, Paperclip, Play, Flag, MoreHorizontal, FileUp, FileSpreadsheet, FileText, Undo2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Search as SearchI, Settings, MessageSquare, ListTree, Paperclip, Play, Flag, MoreHorizontal, FileUp, FileSpreadsheet, FileText, Undo2, Repeat } from 'lucide-react'
 import { PRIORITIES, VIEWS } from '../../shared/templates.ts'
 import { act, addDays, DAYS, dow, me, MONTHS, patchItem, short, useGet } from './lib.ts'
 import { AssigneePick, Face, DuePick, Empty, Flags, Loading, Prio, Private, Problem, Row, Sheet, StatusPill, Weave } from './ui.tsx'
 import { ask, DatePick, Menu, SheetFoot } from './controls.tsx'
 import { Schedule } from './schedule.tsx'
 import { Loom } from './art.tsx'
-import { SettingsPage } from './settings.tsx'
+import { Repeats } from './repeat.tsx'
 import { exportItems } from './export.ts'
 
+const SettingsPage = lazy(() => import('./settings.tsx').then(m => ({ default: m.SettingsPage })))
 const Import = lazy(() => import('./import.tsx').then(m => ({ default: m.Import }))), ImportHint = lazy(() => import('./import.tsx').then(m => ({ default: m.ImportHint })))
 
 type V = { p: any; items: any[]; open: (id: number) => void; filter: ReactNode; none: ReactNode }
 export function ProjectPage({ id, view, open, create }: { id: number; view?: string; open: (id: number) => void; create: (pid: number) => void }) {
-  const { data: p, error } = useGet(`/projects/${id}`), { data: items } = useGet(`/projects/${id}/items`, 30_000), [who, setWho] = useState(''), [q, setQ] = useState(''), [im, setIm] = useState(false), { data: last } = useGet(p?.can_write ? `/projects/${id}/import` : null)
+  const { data: p, error } = useGet(`/projects/${id}`), { data: items } = useGet(`/projects/${id}/items`, 30_000), [who, setWho] = useState(''), [q, setQ] = useState(''), [im, setIm] = useState(false), [rep, setRep] = useState(false), { data: last } = useGet(p?.can_write ? `/projects/${id}/import` : null)
   if (error) return <Problem e={error} />
   if (!p || !items) return <Loading />
   const v = view ?? p.default_view, shown = items.filter((i: any) => (!who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who)) && (!q || (i.title + i.code + i.labels.join()).toLowerCase().includes(q.toLowerCase())))
@@ -25,17 +26,17 @@ export function ProjectPage({ id, view, open, create }: { id: number; view?: str
   const props = { p, items: shown, open, filter, none }
   return <div className="project" style={{ '--c': p.color } as CSSProperties}>
     <header className="p-head"><Loom seed={p.key} /><div><h1>{p.name} {p.visibility === 'private' && <Private />}</h1>{p.about && <p>{p.about}</p>}<div className="p-sum">{items.length > 0 && <><progress value={items.length - left.length} max={items.length} aria-label={T('Siap')} /><span>{T('{0} siap, {1} belum', items.length - left.length, left.length)}{late > 0 && <b>{T('{0} lewat', late)}</b>}</span></>}{team.length > 0 && <span className="faces">{team.slice(0, 5).map((x: any) => <Face key={x.id} name={x.name} id={x.id} size={28} />)}{team.length > 5 && <small>+{team.length - 5}</small>}</span>}</div></div>
-      <div className="acts">{p.can_write && <button className="btn" onClick={() => create(id)}><Plus size={18} />{p.item_name}</button>}{p.can_manage && <Link className="icon" href={`/p/${id}/setting`} aria-label={T('Setting project')} title={T('Setting project')} aria-current={v === 'setting' ? 'page' : undefined}><Settings /></Link>}<Menu className="icon" label={T('Import dan export')} trigger={<MoreHorizontal />} items={[...(p.can_write && !p.archived ? [{ label: T('Import dari Excel atau CSV'), icon: <FileUp />, on: () => setIm(true) }] : []), ...(items.length ? [{ label: T('Muat turun Excel'), icon: <FileSpreadsheet />, on: () => exportItems(shown, p, p.name, 'xlsx', on) }, { label: T('Muat turun CSV'), icon: <FileText />, on: () => exportItems(shown, p, p.name, 'csv', on) }] : []), ...(last ? [{ label: T('Batalkan import terakhir ({0})', last.n), icon: <Undo2 />, red: true, on: () => { import('./import.tsx').then(m => m.undoImport(p, last)) } }] : [])]} /></div></header>
+      <div className="acts">{p.can_write && <button className="btn" onClick={() => create(id)}><Plus size={18} />{p.item_name}</button>}{p.can_manage && <Link className="icon" href={`/p/${id}/setting`} aria-label={T('Setting project')} title={T('Setting project')} aria-current={v === 'setting' ? 'page' : undefined}><Settings /></Link>}<Menu className="icon" label={T('Lagi pilihan')} trigger={<MoreHorizontal />} items={[{ label: T('Kerja berulang'), icon: <Repeat />, on: () => setRep(true) }, ...(p.can_write && !p.archived ? [{ label: T('Import dari Excel atau CSV'), icon: <FileUp />, on: () => setIm(true) }] : []), ...(items.length ? [{ label: T('Muat turun Excel'), icon: <FileSpreadsheet />, on: () => exportItems(shown, p, p.name, 'xlsx', on) }, { label: T('Muat turun CSV'), icon: <FileText />, on: () => exportItems(shown, p, p.name, 'csv', on) }] : []), ...(last ? [{ label: T('Batalkan import terakhir ({0})', last.n), icon: <Undo2 />, red: true, on: () => { import('./import.tsx').then(m => m.undoImport(p, last)) } }] : [])]} /></div></header>
     <nav className="tabs" key={v} ref={el => { const a = el?.querySelector<HTMLElement>('[aria-current]'); if (a) el!.scrollLeft = a.offsetLeft - el!.clientWidth / 2 + a.offsetWidth / 2 }} aria-label={T('Paparan')}>{VIEWS.filter(x => p.modules.includes(x[0])).map(([k, l]) => <Link key={k} href={`/p/${id}/${k}`} aria-current={v === k ? 'page' : undefined}>{T(l)}</Link>)}</nav>
-    <Suspense>{im && <Import p={p} items={items} onClose={() => setIm(false)} />}{!items.length && p.can_write && !p.archived && v !== 'setting' && <ImportHint on={() => setIm(true)} />}</Suspense>
-    {v === 'setting' ? <SettingsPage p={p} /> : v === 'report' ? <Report p={p} /> : v === 'list' ? <List {...props} /> : v === 'calendar' ? <Calendar {...props} /> : v === 'timeline' ? <>{filter}{none ?? <Schedule items={shown} open={open} project={p} />}</> : v === 'sprint' ? <Sprints {...props} /> : <Board {...props} />}
+    {rep && <Repeats p={p} onClose={() => setRep(false)} />}<Suspense>{im && <Import p={p} items={items} onClose={() => setIm(false)} />}{!items.length && p.can_write && !p.archived && v !== 'setting' && <ImportHint on={() => setIm(true)} />}</Suspense>
+    {v === 'setting' ? <Suspense fallback={<Loading />}><SettingsPage p={p} /></Suspense> : v === 'report' ? <Report p={p} /> : v === 'list' ? <List {...props} /> : v === 'calendar' ? <Calendar {...props} /> : v === 'timeline' ? <>{filter}{none ?? <Schedule items={shown} open={open} project={p} />}</> : v === 'sprint' ? <Sprints {...props} /> : <Board {...props} />}
   </div>
 }
 export const Card = ({ i, p, open, drag }: { i: any; p: any; open: (id: number) => void; drag?: boolean }) => <article className={'card' + (i.blocked ? ' stuck' : '')} draggable={drag} onDragStart={e => { e.dataTransfer.setData('text/plain', String(i.id)); e.dataTransfer.effectAllowed = 'move' }} onClick={() => open(i.id)}>
   <div className="card-top"><span className="code">{i.code}</span>{i.type !== p.types[0] && <span className="type">{i.type}</span>}<Prio n={i.priority} /><AssigneePick item={i} p={p} /></div>
   <button className="card-title" onClick={e => { e.stopPropagation(); open(i.id) }}>{i.title}</button>
   {(i.labels.length > 0 || i.blocked || i.pending || i.waiting) && <div className="chips"><Flags i={i} />{i.labels.map((l: string) => <span key={l} className="label">{l}</span>)}</div>}
-  <div className="card-foot"><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><span className="meta">{i.kids > 0 && <span title="Subtask"><ListTree size={14} />{i.kids_done}/{i.kids}</span>}{i.file_count > 0 && <span title={T('Fail')}><Paperclip size={14} />{i.file_count}</span>}{i.comment_count > 0 && <span title={T('Komen')}><MessageSquare size={14} />{i.comment_count}</span>}</span></div>
+  <div className="card-foot"><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><span className="meta">{i.repeat_id && <span title={T('Kerja berulang')}><Repeat size={14} /></span>}{i.kids > 0 && <span title="Subtask"><ListTree size={14} />{i.kids_done}/{i.kids}</span>}{i.file_count > 0 && <span title={T('Fail')}><Paperclip size={14} />{i.file_count}</span>}{i.comment_count > 0 && <span title={T('Komen')}><MessageSquare size={14} />{i.comment_count}</span>}</span></div>
 </article>
 function Board({ p, items, open, filter, none }: V) {
   const [group, setGroup] = useState('status'), [over, setOver] = useState<any>(null), active = p.modules.includes('sprint') && p.sprints.find((s: any) => s.state === 'active')
@@ -63,7 +64,7 @@ function List({ p, items, open, filter, none }: V) {
     <ul className="list">{s.map(i => <Line key={i.id} i={i} p={p} open={open} extra={money.map((f: any) => i.vals[f.id] != null && <span className="amt" key={f.id}>RM{i.vals[f.id].toLocaleString('ms-MY', { minimumFractionDigits: 2 })}</span>)} />)}</ul></>
 }
 export const Line = ({ i, p, open, extra, proj }: { i: any; p?: any; open: (id: number) => void; extra?: any; proj?: boolean }) => <li className={i.category === 'done' ? 'line done' : 'line'} style={{ '--c': i.color } as CSSProperties}>
-  <Prio n={i.priority} /><button className="line-main" onClick={() => open(i.id)}><span>{i.title}</span><small>{proj && <i className="sq" />}<b>{i.code}</b> {proj && i.project_name}</small></button><div className="line-acts"><span className="line-flags"><Flags i={i} />{extra}</span>{p ? <><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><AssigneePick item={i} p={p} /></> : <QuickLine i={i} />}</div></li>
+  <Prio n={i.priority} /><button className="line-main" onClick={() => open(i.id)}><span>{i.title}</span><small>{proj && <i className="sq" />}<b>{i.code}</b>{i.repeat_id && <> <Repeat size={13} aria-label={T('Kerja berulang')} /></>} {proj && i.project_name}</small></button><div className="line-acts"><span className="line-flags"><Flags i={i} />{extra}</span>{p ? <><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><AssigneePick item={i} p={p} /></> : <QuickLine i={i} />}</div></li>
 // Senarai merentas project: ambil aliran kerja project itu supaya status boleh ditukar terus.
 function QuickLine({ i }: { i: any }) { const { data } = useGet(`/projects/${i.project_id}`), p = data ?? { statuses: [], people: [], can_write: false }; return <><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><AssigneePick item={i} p={p} /></> }
 

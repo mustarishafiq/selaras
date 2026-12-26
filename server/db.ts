@@ -58,6 +58,10 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DE
 CREATE TABLE IF NOT EXISTS identities(provider text NOT NULL, subject text NOT NULL, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, email text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(provider,subject), UNIQUE(provider,user_id));
 CREATE TABLE IF NOT EXISTS passkeys(id text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, public_key text NOT NULL, counter bigint NOT NULL DEFAULT 0, transports jsonb NOT NULL DEFAULT '[]', name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), used_at timestamptz);
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS repeats(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, created_by int REFERENCES users ON DELETE SET NULL, rule jsonb NOT NULL, start_date date NOT NULL, until date, lead int NOT NULL DEFAULT 0, length int NOT NULL DEFAULT 1, wait boolean NOT NULL DEFAULT false, template jsonb NOT NULL, last_date date, next_date date, enabled boolean NOT NULL DEFAULT true, error text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS repeats_project ON repeats(project_id);
+ALTER TABLE items ADD COLUMN IF NOT EXISTS repeat_id int REFERENCES repeats ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS items_repeat ON items(repeat_id) WHERE repeat_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS imports(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, fields jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE items ADD COLUMN IF NOT EXISTS import_id int REFERENCES imports ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS items_import ON items(import_id) WHERE import_id IS NOT NULL;
