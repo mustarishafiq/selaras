@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
 import { useLocation } from 'wouter'
-import { Check, Fingerprint, KeyRound, Mail as MailI, MailCheck, Pipette, Send } from 'lucide-react'
+import { Check, Fingerprint, KeyRound, Mail as MailI, MailCheck, Pipette } from 'lucide-react'
 import { lang, T, TS } from './i18n.ts'
 import { act, ago, api, qc, toast, useGet } from './lib.ts'
 import { AuthFrame, canPasskey, GoogleIcon, passkeyError, toGoogle, why } from './auth.tsx'
 import { ask } from './controls.tsx'
 import { DEFAULT, palette, setTheme } from './theme.ts'
-import { MyPhone } from './wa.tsx'
+import { MyAlerts } from './channels.tsx'
 import { Face, LangPick, Loading, Problem, Row } from './ui.tsx'
 
 export function Forgot({ back, start }: { back: () => void; start: string }) {
@@ -22,7 +22,6 @@ export function Reset({ token }: { token: string }) {
   return <AuthFrame>{error ? <div className="stack"><Problem e={error} /><button className="btn" onClick={() => { go('/'); location.reload() }}>{T('Kembali ke log masuk')}</button></div> : !data ? <Loading />
     : <form className="stack" onSubmit={async e => { e.preventDefault(); setBusy(true); setErr(''); try { await api('POST', `/auth/reset/${token}`, { password: pw }); qc.clear(); go('/', { replace: true }); location.reload() } catch (x: any) { setErr(TS(x.message)); setBusy(false) } }}><h1>{T('Password baru')}</h1><input type="email" autoComplete="username" value={data.email} readOnly aria-label="Email" /><Row label={T('Password baru')} hint={T('Sekurang-kurangnya 8 aksara')}><input required autoFocus type="password" minLength={8} autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} /></Row>{err && <p className="err" role="alert">{err}</p>}<button className="btn big" disabled={busy}>{T('Simpan password')}</button></form>}</AuthFrame>
 }
-const LEVEL = [['important', T('Yang penting sahaja'), T('Tugasan, mention, kelulusan, tersekat, dan tarikh yang dekat atau lewat.')], ['all', T('Semua alert'), T('Termasuk komen, kerja siap, kerja tanpa update dan ringkasan harian.')], ['off', T('Jangan hantar email'), T('Alert masih ada dalam sistem.')]] as const
 const COLORS: [string, string | null][] = [['Pandan', null], [T('Laut'), '#1766C2'], ['Telang', '#5347D9'], [T('Manggis'), '#8B3A9E'], [T('Bunga raya'), '#C2255C'], [T('Karat'), '#B0480E'], [T('Zaitun'), '#66700F'], [T('Arang'), '#4A5A70']]
 function Colors({ now }: { now: string | null }) {
   const [c, setC] = useState(now), t = useRef<any>(0), own = !!c && !COLORS.some(x => x[1]?.toLowerCase() === c.toLowerCase())
@@ -48,16 +47,13 @@ function Ways({ u }: { u: any }) {
       {w.pin && <li><MailI /><span><b>{T('PIN email')}</b><small>{T('Dihantar ke {0}', u.email)}</small></span><em>{T('Sentiasa ada')}</em></li>}
       <li><KeyRound /><span><b>Password</b><small>{w.password ? T('Sudah ditetapkan') : T('Belum ditetapkan')}</small></span>{!edit && <button className="btn ghost" disabled={!w.password && stop} onClick={() => setEdit(true)}>{w.password ? T('Tukar') : T('Tetapkan')}</button>}</li></ul>
     {last && <p className="muted">{T('Anda ada satu cara log masuk sahaja. Tambah satu lagi supaya akaun tidak terkunci.')}</p>}
-    {edit && <form className="stack pw-form" onSubmit={async e => { e.preventDefault(); if (await act('POST', '/me/password', w.password ? p : { password: p.password })) { setP({ current: '', password: '' }); setEdit(false); toast(T('Password disimpan. Peranti lain telah dilog keluar.')) } }}><input type="email" autoComplete="username" value={u.email} readOnly hidden />{w.password && <Row label={T('Password sekarang')}><input required autoFocus type="password" autoComplete="current-password" value={p.current} onChange={e => setP({ ...p, current: e.target.value })} /></Row>}<Row label={T('Password baru')} hint={T('Sekurang-kurangnya 8 aksara')}><input required type="password" autoFocus={!w.password} minLength={8} autoComplete="new-password" value={p.password} onChange={e => setP({ ...p, password: e.target.value })} /></Row><div className="form-end"><button className="btn">{T('Simpan password')}</button><button type="button" className="btn ghost" onClick={() => setEdit(false)}>{T('Batal')}</button></div></form>}</section>
+    {edit && <form className="stack pw-form" onSubmit={async e => { e.preventDefault(); if (await act('POST', '/me/password', w.password ? p : { password: p.password })) { setP({ current: '', password: '' }); setEdit(false); toast(T('Password disimpan. Peranti lain telah dilog keluar.')) } }}><input type="email" autoComplete="username" value={u.email} readOnly hidden />{w.password && <Row label={T('Password sekarang')}><input required autoFocus type="password" autoComplete="current-password" value={p.current} onChange={e => setP({ ...p, current: e.target.value })} /></Row>}<Row label={T('Password baru')} hint={T('Sekurang-kurangnya 8 aksara')}><input required type="password" autoFocus={!w.password} minLength={8} autoComplete="new-password" value={p.password} onChange={e => setP({ ...p, password: e.target.value })} /></Row><div className="form-end"><button type="button" className="btn ghost" onClick={() => setEdit(false)}>{T('Batal')}</button><button className="btn">{T('Simpan password')}</button></div></form>}</section>
 }
 export function Account() {
-  const { data: u } = useGet('/me'), [name, setName] = useState<string>(u.name), [lv, setLv] = useState(u.mail), [note] = useState(() => new URLSearchParams(location.search).get('ok')), [bad] = useState(why), [, go] = useLocation()
+  const { data: u } = useGet('/me'), [name, setName] = useState<string>(u.name), [note] = useState(() => new URLSearchParams(location.search).get('ok')), [bad] = useState(why), [, go] = useLocation()
   useEffect(() => { if (note === 'google') toast(T('Google disambung')); if (bad) toast(bad, true); if (note || bad) go('/akaun', { replace: true }) }, [])
   return <><header className="page-head acc-head"><Face name={u.name} id={u.id} size={56} /><div><h1>{u.name}</h1><p className="muted">{u.email}</p></div></header>{note === 'bersih' && <p className="notice">{T('Email anda kini disahkan. Password dan passkey lama dibuang kerana ia ditetapkan sebelum email disahkan. Tetapkan semula di bawah kalau perlu.')}</p>}<div className="hol-page">
     <div className="stack"><Colors now={u.theme} /><section><h2>{T('Bahasa dan nama')}</h2><form className="stack" onSubmit={async e => { e.preventDefault(); await act('PATCH', '/me', { name }, T('Nama disimpan')) }}><LangPick save /><Row label={T('Nama')}><input required maxLength={80} autoComplete="name" value={name} onChange={e => setName(e.target.value)} /></Row><button className="btn" disabled={!name.trim() || name.trim() === u.name}>{T('Simpan')}</button></form></section></div>
-    <div className="stack"><Ways u={u} /><section><h2>{T('Alert melalui email')}</h2>{!u.mail_on && <p className="notice">{T('Email belum disediakan pada server ini. Pilihan anda akan digunakan bila ia sedia.')}</p>}
-      <div className="choices">{LEVEL.map(([k, l, d]) => <label key={k}><input type="radio" name="mail" checked={lv === k} onChange={async () => { setLv(k); if (!await act('PATCH', '/me', { mail: k }, T('Tetapan disimpan'))) setLv(u.mail) }} /><span><b>{l}</b><small>{d}</small></span></label>)}</div>
-      <p className="muted">{T('Beberapa alert digabungkan dalam satu email. Alert yang sudah anda baca tidak dihantar, dan tiada email antara 10 malam dan 7 pagi.')}</p>
-      {u.role === 'admin' && u.mail_on && <button className="btn ghost" onClick={() => act('POST', '/mail/test', undefined, T('Email ujian dihantar ke {0}', u.email))}><Send size={16} />{T('Hantar email ujian')}</button>}</section><MyPhone levels={LEVEL} /></div>
+    <div className="stack"><MyAlerts /><Ways u={u} /></div>
   </div></>
 }

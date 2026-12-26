@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Check, CircleCheck, Copy, KeyRound, MoreHorizontal, Pencil, Phone, Send, Smartphone, TriangleAlert, Unplug } from 'lucide-react'
 import { Link } from 'wouter'
 import { alertText, fillTemplate, phoneOf, showPhone, TEMPLATE } from '../../shared/wa.ts'
@@ -6,6 +6,7 @@ import { translate } from '../../shared/i18n.ts'
 import { lang, T, TS } from './i18n.ts'
 import { act, ago, api, me, qc, toast, useGet } from './lib.ts'
 import { ask, Menu, SheetFoot } from './controls.tsx'
+import { last, linked, NoUrl, People, seen, State, Why } from './channels.tsx'
 import { AuthFrame } from './auth.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 
@@ -30,7 +31,7 @@ function Connect({ now, onClose }: { now: any; onClose: () => void }) {
     <div className="wa-via" role="radiogroup" aria-label={T('Penyedia')}>{([['wabot', <span className="wa-w">W</span>, T('Guna nombor yang sudah ada di Wabot.')], ['meta', <MetaIcon />, T('Terus dari Meta, tanpa pihak ketiga.')]] as [Kind, ReactNode, string][]).map(([k, i, d]) => <label key={k}><input type="radio" name="via" checked={kind === k} onChange={() => pick(k)} />{i}<b>{VIA[k]}</b><small>{d}</small></label>)}</div>
     <Row label={kind === 'wabot' ? 'Instance ID' : 'Phone number ID'} hint={kind === 'wabot' ? T('Ada di dashboard Wabot, pada nombor yang mahu digunakan.') : T('Ada di Meta for Developers, dalam app anda, bahagian WhatsApp. Ini bukan nombor telefon.')}><input required autoComplete="off" spellCheck={false} value={f.ident} onChange={e => setF({ ...f, ident: e.target.value })} /></Row>
     <Row label={kind === 'wabot' ? 'Access Token' : T('Access token kekal')} hint={same ? T('Biarkan kosong untuk kekalkan token sekarang.') : kind === 'meta' ? T('Buat melalui System user dalam Meta Business Settings. Token sementara hanya tahan sehari.') : undefined}><input type="password" required={!same} autoComplete="new-password" value={f.token} onChange={e => setF({ ...f, token: e.target.value })} /></Row>
-    {err && <p className="err" role="alert">{err}</p>}
+    {err && <p className="err" role="alert" ref={seen}>{err}</p>}
     <p className="muted">{T('Nama orang, tajuk kerja dan link akan dihantar melalui {0}.', VIA[kind])}</p>
     <SheetFoot><button className="btn" disabled={busy}>{busy ? T('Menyemak') : T('Semak dan sambung')}</button></SheetFoot></form></Sheet>
 }
@@ -45,33 +46,20 @@ function Template({ c }: { c: any }) {
       <p className="muted">{T('Contoh nilai untuk Meta: {0}', `Aina; Syarikat Contoh; ${T('Ditugaskan kepada anda: WEB-12 Betulkan login')}; ${location.origin}/?kerja=12`)}</p>
       <div className="form-end">{c.template && <button type="button" className="btn ghost" onClick={() => { setEdit(false); setName(c.template); setOn(c.langs) }}>{T('Batal')}</button>}<button className="btn" disabled={!on.length}>{T('Template sudah lulus')}</button></div></form></section>
 }
-export function Company() {
-  const u = me(), { data: d, error } = useGet(u.role === 'admin' ? '/wa' : null), [form, setForm] = useState(false)
-  if (u.role !== 'admin') return <Empty title={T('Hanya admin boleh ubah tetapan syarikat.')} />
+export function WaPage() {
+  const { data: d, error } = useGet('/wa'), [form, setForm] = useState(false)
   if (error) return <Problem e={error} />; if (!d) return <Loading />
-  const c = d.conf, on = d.people.filter((x: any) => x.on), mine = d.people.find((x: any) => x.id === u.id)?.on
-  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><div className="wa-page"><div className="stack">
+  const c = d.conf, mine = linked(d.people)
+  return <><div className="wa-page"><div className="stack">
     <section className="wa-main"><header className="wa-h"><WaIcon size={30} /><h2>{T('Alert WhatsApp')}</h2>{c && <Menu label={T('Pilihan WhatsApp')} className="icon" trigger={<MoreHorizontal />} items={[{ label: T('Tukar akaun atau token'), icon: <KeyRound />, on: () => setForm(true) }, { label: T('Putuskan sambungan'), icon: <Unplug />, red: true, on: async () => { if (await ask(T('Putuskan WhatsApp?'), T('Putuskan'), T('Tiada lagi alert dihantar melalui WhatsApp. Nombor setiap orang kekal.'))) act('DELETE', '/wa', undefined, T('Sambungan diputuskan')) } }]} />}</header>
-      {!c ? <><p>{T('Tugasan baru, kelulusan dan kerja lewat sampai terus ke telefon orang yang perlu bertindak.')}</p><ul className="wa-why"><li><Check />{T('Digabung dalam satu mesej, tiada spam')}</li><li><Check />{T('Senyap dari 10 malam hingga 7 pagi')}</li><li><Check />{T('Setiap orang sambung nombor sendiri')}</li></ul>{!d.url && <p className="notice">{T('Selaras ini belum ada alamat web. Tetapkan APP_URL pada server dahulu supaya link dalam mesej boleh dibuka.')}</p>}<button className="btn" disabled={!d.url} onClick={() => setForm(true)}>{T('Sambung WhatsApp')}</button></>
-        : <><p className={`wa-st ${c.error ? 'bad' : c.ready ? 'ok' : 'wait'}`} role="status">{c.error ? <TriangleAlert /> : c.ready ? <CircleCheck /> : <Smartphone />}<span><b>{c.error ? T('Alert terhenti') : c.ready ? T('Sedia menghantar') : T('Tinggal template')}</b>{c.error ? TS(c.error) : c.ready ? c.sent_at ? T('Mesej terakhir {0}', ago(c.sent_at)) : T('Belum ada mesej dihantar') : T('Siapkan template di bawah sebelum alert boleh dihantar.')}</span></p>
+      {!c ? <><p>{T('Tugasan baru, kelulusan dan kerja lewat sampai terus ke telefon orang yang perlu bertindak.')}</p><Why own />{!d.url && <NoUrl />}<button className="btn" disabled={!d.url} onClick={() => setForm(true)}>{T('Sambung WhatsApp')}</button></>
+        : <><State s={c.error ? 'bad' : c.ready ? 'ok' : 'wait'} title={c.error ? T('Alert terhenti') : c.ready ? T('Sedia menghantar') : T('Tinggal template')}>{c.error ? TS(c.error) : c.ready ? last(c.sent_at) : T('Siapkan template di bawah sebelum alert boleh dihantar.')}</State>
           <dl className="wa-dl"><div><dt>{T('Penyedia')}</dt><dd>{VIA[c.kind as Kind]}{c.kind === 'wabot' && c.mode === 'template' && ' Official'}</dd></div><div><dt>{c.kind === 'wabot' ? 'Instance ID' : T('Nombor')}</dt><dd>{c.name || c.ident}</dd></div></dl>
           {c.error ? !tplBad(c) && <button className="btn" onClick={() => setForm(true)}>{T('Baiki sambungan')}</button> : c.ready && (mine ? <button className="btn ghost" onClick={() => act('POST', '/wa/test', undefined, T('Mesej ujian dihantar'))}><Send size={16} />{T('Hantar mesej ujian')}</button> : <Link className="btn" href="/akaun"><Phone size={16} />{T('Sambungkan nombor saya')}</Link>)}</>}</section>
     {c?.mode === 'template' && <Template key={c.template + c.error} c={c} />}
-    {c?.ready && <section><h2>{T('Siapa sudah sambung nombor')}</h2><p className="muted">{T('{0} daripada {1} orang. Setiap orang sambung nombor sendiri di halaman Akaun.', on.length, d.people.length)}</p><ul className="wa-ppl">{d.people.map((x: any) => <li key={x.id} className={x.on ? 'on' : ''}><span><Face name={x.name} id={x.id} size={36} />{x.on && <i><Check /></i>}</span><small>{x.name.split(' ')[0]}<span className="sr">{x.on ? T('sudah sambung') : T('belum sambung')}</span></small></li>)}</ul></section>}</div>
+    {c?.ready && <People list={d.people} />}</div>
     <Preview mode={c?.mode ?? 'text'} l={c?.mode === 'template' && !c.langs.includes(lang) ? c.langs[0] : lang} /></div>
     {form && <Connect now={c} onClose={() => setForm(false)} />}</>
-}
-export function MyPhone({ levels }: { levels: readonly (readonly [string, string, string])[] }) {
-  const [wait, setWait] = useState(false), { data: d } = useGet('/me/phone', wait ? 4000 : undefined), [n, setN] = useState(''), [edit, setEdit] = useState(false), [busy, setBusy] = useState(false)
-  useEffect(() => { if (!d) return; if (d.pending) setWait(true); else if (wait) { setWait(false); if (d.phone) { setEdit(false); toast(T('Nombor disahkan')) } } }, [d])
-  if (!d || (!d.on && !d.phone)) return d && me().role === 'admin' ? <section className="wa-me"><header className="wa-h"><WaIcon /><h2>{T('Alert WhatsApp')}</h2></header><p className="muted">{T('Belum disediakan untuk syarikat ini.')}</p><Link className="btn ghost" href="/syarikat">{T('Buka tetapan syarikat')}</Link></section> : null
-  const ok = phoneOf(n), entry = !d.phone || edit
-  return <section className="wa-me"><header className="wa-h"><WaIcon /><h2>{T('Alert WhatsApp')}</h2></header>
-    {!d.on && <p className="notice">{T('WhatsApp syarikat ini sedang tidak aktif. Nombor dan pilihan anda disimpan.')}</p>}
-    {d.pending ? <div className="wa-pend"><Smartphone /><div><b>{T('Semak WhatsApp di {0}', showPhone(d.pending))}</b><p>{T('Tekan link dalam mesej itu untuk mengesahkan nombor. Link sah 24 jam.')}</p><button className="link" onClick={async () => { await act('POST', '/me/phone', { phone: '+' + d.pending }, T('Mesej dihantar')) }}>{T('Hantar semula')}</button> <button className="link" onClick={() => act('DELETE', '/me/phone')}>{T('Batal')}</button></div></div>
-      : entry ? d.on && <form className="stack wa-num" onSubmit={async e => { e.preventDefault(); setBusy(true); await act('POST', '/me/phone', { phone: n }, T('Mesej dihantar')); setBusy(false) }}><Row label={T('Nombor WhatsApp')} hint={ok ? T('Mesej pengesahan akan dihantar ke {0}', showPhone(ok)) : T('Untuk nombor luar Malaysia, mula dengan + dan kod negara.')}><input required type="tel" autoComplete="tel" inputMode="tel" placeholder="012-345 6789" value={n} onChange={e => setN(e.target.value)} /></Row><div className="form-end">{edit && <button type="button" className="btn ghost" onClick={() => setEdit(false)}>{T('Batal')}</button>}<button className="btn" disabled={busy || !ok}>{T('Sahkan nombor')}</button></div></form>
-        : <><div className="wa-mine"><Phone /><b>{showPhone(d.phone)}</b><Menu label={T('Pilihan nombor')} className="icon" trigger={<MoreHorizontal />} items={[...(d.on ? [{ label: T('Tukar nombor'), icon: <Pencil />, on: () => { setN(''); setEdit(true) } }] : []), { label: T('Buang nombor'), icon: <Unplug />, red: true, on: async () => { if (await ask(T('Buang nombor ini?'), T('Buang'), T('Alert tidak lagi dihantar ke WhatsApp anda.'))) act('DELETE', '/me/phone', undefined, T('Nombor dibuang')) } }]} /></div>
-          <div className="choices">{levels.map(([k, l, t]) => <label key={k}><input type="radio" name="wa" checked={d.level === k} onChange={() => act('PATCH', '/me', { wa: k }, T('Tetapan disimpan'))} /><span><b>{k === 'off' ? T('Jangan hantar WhatsApp') : l}</b><small>{t}</small></span></label>)}</div></>}</section>
 }
 export function ConfirmPhone({ token }: { token: string }) {
   const { data: d, error } = useGet(`/auth/phone/${token}`), [done, setDone] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('')

@@ -18,6 +18,12 @@ export function alertText(tr: (k: string, ...a: unknown[]) => string, name: stri
     body: [`*Selaras, ${cut(org, 80).replace(/\*/g, '')}*`, ...(one ? [] : [tr('{0} alert baru', rows.length)]), ...top.map(r => `${cut(r.text, 300)}\n${r.href}`), ...(rows.length > 5 ? [`${tr('Lihat {0} lagi', rows.length - 5)}\n${home}`] : [])].join('\n\n'),
   }
 }
+// Telegram terima HTML ringkas, jadi teks alert itu sendiri menjadi link.
+const safe = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+export function tgText(tr: (k: string, ...a: unknown[]) => string, org: string, rows: { text: string; href: string }[], home: string) {
+  const a = (text: string, href: string) => `<a href="${safe(href)}">${safe(cut(text, 300))}</a>`
+  return [`<b>Selaras, ${safe(cut(org, 80))}</b>`, ...(rows.length > 1 ? [tr('{0} alert baru', rows.length)] : []), ...rows.slice(0, 8).map(r => a(r.text, r.href)), ...(rows.length > 8 ? [a(tr('Lihat {0} lagi', rows.length - 8), home)] : [])].join('\n\n')
+}
 // Teks yang admin hantar kepada Meta untuk kelulusan.
 export const TEMPLATE = { ms: 'Hai {{1}}, ada alert kerja untuk anda di {{2}}: {{3}}. Buka {{4}} untuk lihat dan kemas kini.', en: 'Hi {{1}}, you have a work alert in {{2}}: {{3}}. Open {{4}} to view and update it.' }
 export const fillTemplate = (l: 'ms' | 'en', v: string[]) => TEMPLATE[l].replace(/\{\{(\d)\}\}/g, (_, n) => v[+n - 1])

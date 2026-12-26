@@ -7,7 +7,8 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
-import type { Mailer } from './mail.ts'
+import { mailRoutes, type Mailer } from './mail.ts'
+import { createTg, tgRoutes, type Tg } from './tg.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
@@ -245,7 +246,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa } = {}) {
+export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   app.use('/api/*', csrf())
@@ -336,7 +337,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const { fresh } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
-  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail?.on, max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
   app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
     const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
@@ -344,11 +345,6 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const h = await hashPassword(b.password)
     await db.tx(async t => { await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, u.id]); await t.q('DELETE FROM resets WHERE user_id=$1', [u.id]); await t.q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [u.id, sha(getCookie(c, 'sid')!)]); await mail?.changed(t, u.email, u.lang ?? null) })
     tries.delete('pw:' + u.id); return c.json({ ok: true })
-  })
-  app.post('/api/mail/test', async c => {
-    const u = admin(c); limit('mailtest:' + u.id, 5); if (!mail?.on) fail(400, 'Email belum disediakan pada server')
-    try { await mail!.test(u.email, u.lang ?? null) } catch (e: any) { console.error('Email ujian gagal:', e.code ?? e.message); fail(400, 'Email tak dapat dihantar. Semak SMTP_URL dan log server.') }
-    return c.json({ ok: true })
   })
   app.post('/api/members/:id/reset', async c => {
     const u = admin(c), uid = num(c), ms = await db.q('SELECT org_id FROM memberships WHERE user_id=$1', [uid])
@@ -382,8 +378,8 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     if ((await db.q('SELECT 1 FROM memberships m JOIN users x ON x.id=m.user_id WHERE m.org_id=$1 AND x.email=$2', [u.org_id, b.email])).length) fail(409, 'Orang ini sudah menjadi ahli')
     const t = randomBytes(24).toString('base64url')
     await db.q(`INSERT INTO invites(token_hash,org_id,email,role,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')`, [sha(t), u.org_id, b.email, b.role])
-    if (mail?.on) { limit('invites:' + u.org_id, 50); await mail.invite(b.email, u.lang ?? null, u.name, u.org_name, t) }
-    return c.json({ token: t, mailed: !!mail?.on })
+    const mailed = !!mail && (mail.on || !!await mail.own(u.org_id)); if (mailed) { limit('invites:' + u.org_id, 50); await mail!.invite(b.email, u.lang ?? null, u.name, u.org_name, t, u.org_id) }
+    return c.json({ token: t, mailed })
   })
   const keepAdmin = async (t: DB, org: number) => {
     // Kunci baris org supaya dua admin tak boleh buang satu sama lain serentak.
@@ -504,7 +500,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
-  waRoutes(app, waKit)
+  waRoutes(app, waKit); tgRoutes(app, { db, tg, fail, body, limit }); mailRoutes(app, { db, mail, fail, body, limit })
   repoRoutes(app, { db, url, fail, body, num, project, log, move: changeStatus, load: async (t, iid) => (await t.q(`${ITEM} WHERE i.id=$1`, [iid]))[0] })
   releaseRoutes(app, { db, fail, body, num, project, people })
 

@@ -1,4 +1,5 @@
-import { alertText, phoneOf, showPhone } from '../shared/wa.ts'
+import { isPublic } from '../server/mail.ts'
+import { alertText, phoneOf, showPhone, tgText } from '../shared/wa.ts'
 import { lock, unlock } from '../server/wa.ts'
 import { draft, next, parse, plain } from '../shared/release.ts'
 import { pace, sprintReport, type Log } from '../shared/sprint.ts'
@@ -21,7 +22,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/repos.ts', 'utf8') + readFileSync('server/wa.ts', 'utf8').replace(/new WaError\('\w+', /g, 'fail(400, ') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/repos.ts', 'utf8') + (readFileSync('server/wa.ts', 'utf8') + readFileSync('server/tg.ts', 'utf8') + readFileSync('server/mail.ts', 'utf8')).replace(/new WaError\('\w+', /g, 'fail(400, ') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -137,4 +138,9 @@ test('nombor telefon dan token WhatsApp', () => {
   assert.equal(showPhone('60123456789'), '+60 12-345 6789')
   const many = alertText((k, ...a) => k.replace('{0}', String(a[0])), 'A', 'B', Array.from({ length: 8 }, (_, n) => ({ text: 'Kerja ' + n, href: '/' + n })), '/semua'); assert.equal(many.href, '/semua'); assert.match(many.body, /Lihat 3 lagi/); assert.ok(!many.body.includes('Kerja 5'))
   const old = process.env.SECRET_KEY; process.env.SECRET_KEY = 'satu'; const x = lock('token'); assert.ok(!x.includes('token')); assert.equal(unlock(x), 'token'); process.env.SECRET_KEY = 'dua'; assert.throws(() => unlock(x), /SECRET_KEY/); if (old === undefined) delete process.env.SECRET_KEY; else process.env.SECRET_KEY = old
+})
+test('alamat SMTP dalaman ditolak, teks Telegram selamat', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '2002:a00:1::']) assert.equal(isPublic(ip), false, ip)
+  for (const ip of ['142.250.4.108', '2404:6800:4003:c00::6c']) assert.equal(isPublic(ip), true, ip)
+  assert.equal(tgText(k => k, 'A & B', [{ text: 'Kerja <b>', href: 'https://x/?a=1&b="2"' }], '/'), '<b>Selaras, A &amp; B</b>\n\n<a href="https://x/?a=1&amp;b=&quot;2&quot;">Kerja &lt;b&gt;</a>')
 })

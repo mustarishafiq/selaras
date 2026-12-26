@@ -11,7 +11,7 @@ import { alertText, onePiece, phoneOf } from '../shared/wa.ts'
 type Kind = 'wabot' | 'meta'
 type Conf = { org_id: number; kind: Kind; ident: string; token: string; mode: 'text' | 'template'; template: string | null; langs: Lang[]; error: string | null }
 export type Msg = { name: string; org: string; what: string; href: string; body: string }
-type Fetch = (url: string, init: RequestInit) => Promise<Response>
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 const GRAPH = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || 'v26.0'}/`, WABOT = 'https://app.wabot.io/api/', SPARE = 'https://app.wabot.my/api/', GAP = 15, WAIT = 3
 const sha = (s: string) => createHash('sha256').update(s).digest('hex'), low = (x: unknown) => typeof x === 'string' ? x.toLowerCase().trim() : '', obj = (x: any): any => x && typeof x === 'object' && !Array.isArray(x) ? x : {}
 const L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
@@ -19,12 +19,12 @@ const L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
 // Token penyedia dikunci dengan SECRET_KEY kalau ia ditetapkan.
 const key = () => process.env.SECRET_KEY ? createHash('sha256').update(process.env.SECRET_KEY).digest() : null
 export function lock(s: string) { const k = key(); if (!k) return s; const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', k, iv), d = Buffer.concat([c.update(s, 'utf8'), c.final()]); return 'k1:' + Buffer.concat([iv, c.getAuthTag(), d]).toString('base64') }
-export function unlock(s: string) { if (!s.startsWith('k1:')) return s; const k = key(); if (!k) throw new WaError('off', 'Token WhatsApp tidak dapat dibuka. SECRET_KEY pada server telah berubah.'); try { const b = Buffer.from(s.slice(3), 'base64'), d = createDecipheriv('aes-256-gcm', k, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return d.update(b.subarray(28), undefined, 'utf8') + d.final('utf8') } catch { throw new WaError('off', 'Token WhatsApp tidak dapat dibuka. SECRET_KEY pada server telah berubah.') } }
+export function unlock(s: string) { if (!s.startsWith('k1:')) return s; const k = key(); if (!k) throw new WaError('off', 'Token tidak dapat dibuka. SECRET_KEY pada server telah berubah.'); try { const b = Buffer.from(s.slice(3), 'base64'), d = createDecipheriv('aes-256-gcm', k, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return d.update(b.subarray(28), undefined, 'utf8') + d.final('utf8') } catch { throw new WaError('off', 'Token tidak dapat dibuka. SECRET_KEY pada server telah berubah.') } }
 
-// off: sambungan perlu dibaiki admin. later: pasti belum dihantar, cuba lagi. no: ditolak untuk mesej ini. maybe: tak pasti, jangan ulang.
-export class WaError extends Error { how: 'off' | 'later' | 'no' | 'maybe'; constructor(how: WaError['how'], m: string) { super(m); this.how = how } }
+// off: sambungan perlu dibaiki admin. later: pasti belum dihantar, cuba lagi. no: ditolak untuk mesej ini. maybe: tak pasti, jangan ulang. gone: orang itu sudah memutuskan sambungan.
+export class WaError extends Error { how: 'off' | 'later' | 'no' | 'maybe' | 'gone'; constructor(how: WaError['how'], m: string) { super(m); this.how = how } }
 const UNSENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'])
-async function ask(call: Fetch, url: string, init: RequestInit): Promise<{ status: number; body: any }> {
+export async function ask(call: Fetch, url: string, init: RequestInit): Promise<{ status: number; body: any }> {
   let r: Response
   try { r = await call(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(15_000) }) } catch (e: any) { throw UNSENT.has(e?.cause?.code ?? e?.code) ? new WaError('later', 'Penyedia WhatsApp tidak dapat dihubungi') : new WaError('maybe', 'Penyedia WhatsApp tidak menjawab') }
   const t = await r.text().catch(() => ''); let body: any = null; try { body = JSON.parse(t) } catch {}
@@ -74,11 +74,17 @@ async function send(call: Fetch, c: Conf, to: string, lang: Lang, m: Msg) {
   if (r.status !== 200 || !(f.id || f.queue_id || v.message_id || v.queue_id || x.message_id || x.queue_id || obj(v.message).queue_id || words(r.body).some(s => ['success', 'sent', 'queued', 'accepted'].includes(s)))) throw new WaError('maybe', 'Wabot tidak mengesahkan penghantaran')
 }
 
+// Baris alert yang orang ini masih boleh lihat, dalam bahasanya, dengan link terus.
+export async function noticeRows(t: DB, u: User, ids: number[], url: string) {
+  const { sql, open } = noticeAccess(u, '$1'), l = L(u.lang), home = `${url}/?org=${u.org_id}`
+  const ns = await t.q(`SELECT n.id,n.text,n.item_id,n.link,${open} openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.id=ANY($2::int[]) AND ${sql} ORDER BY n.id`, [u.id, ids])
+  return { home, rows: ns.map(n => ({ text: serverText(l, n.text), href: n.openable ? `${home}&kerja=${n.item_id}` : n.item_id ? `${url}/permohonan?org=${u.org_id}` : n.link ? `${url}${n.link}${n.link.includes('?') ? '&' : '?'}org=${u.org_id}` : home })) }
+}
 export function createWa(db: DB, { url: base = process.env.APP_URL ?? '', call = fetch as Fetch } = {}) {
   const url = base.replace(/\/+$/, ''), ready = `c.error IS NULL AND (c.mode='text' OR c.template IS NOT NULL)`
   const conf = async (org: number) => (await db.q('SELECT * FROM wa_config WHERE org_id=$1', [org]))[0] as Conf | undefined
   // Beritahu admin sekali sahaja setiap kali sambungan rosak.
-  const broken = async (org: number, why: string) => { if ((await db.q('UPDATE wa_config SET error=$2 WHERE org_id=$1 AND error IS NULL RETURNING 1', [org, why])).length) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link) SELECT org_id,user_id,'wa','Alert WhatsApp terhenti: '||$2::text,'/syarikat' FROM memberships WHERE org_id=$1 AND role='admin'`, [org, why]) }
+  const broken = async (org: number, why: string) => { if ((await db.q('UPDATE wa_config SET error=$2 WHERE org_id=$1 AND error IS NULL RETURNING 1', [org, why])).length) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link) SELECT org_id,user_id,'wa','Alert WhatsApp terhenti: '||$2::text,'/syarikat/whatsapp' FROM memberships WHERE org_id=$1 AND role='admin'`, [org, why]) }
 
   async function collect(now: Date) {
     if (quiet(now)) return
@@ -86,10 +92,9 @@ export function createWa(db: DB, { url: base = process.env.APP_URL ?? '', call =
     const groups = await db.q(`SELECT u.id,u.name,u.email,u.lang,u.phone,m.role,o.id org_id,o.name org_name FROM notifications n JOIN users u ON u.id=n.user_id JOIN orgs o ON o.id=n.org_id JOIN wa_config c ON c.org_id=o.id AND ${ready} JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id
       WHERE ${due} AND (u.wa_at IS NULL OR u.wa_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])
     for (const u of groups as (User & { phone: string })[]) await db.tx(async t => {
-      const got = await t.q(`UPDATE notifications n SET wa_at=$1::timestamptz FROM users u WHERE u.id=n.user_id AND n.user_id=$3 AND n.org_id=$4 AND ${due} RETURNING n.id`, [now.toISOString(), URGENT, u.id, u.org_id]), { sql, open } = noticeAccess(u, '$1')
-      const ns = await t.q(`SELECT n.id,n.text,n.item_id,n.link,${open} openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.id=ANY($2::int[]) AND ${sql} ORDER BY n.id`, [u.id, got.map(x => x.id)]); if (!ns.length) return
+      const got = await t.q(`UPDATE notifications n SET wa_at=$1::timestamptz FROM users u WHERE u.id=n.user_id AND n.user_id=$3 AND n.org_id=$4 AND ${due} RETURNING n.id`, [now.toISOString(), URGENT, u.id, u.org_id]), { rows, home } = await noticeRows(t, u, got.map(x => x.id), url); if (!rows.length) return
       await t.q('UPDATE users SET wa_at=$1 WHERE id=$2', [now.toISOString(), u.id])
-      const l = L(u.lang), home = `${url}/?org=${u.org_id}`, rows = ns.map(n => ({ text: serverText(l, n.text), href: n.openable ? `${home}&kerja=${n.item_id}` : n.item_id ? `${url}/permohonan?org=${u.org_id}` : n.link ? `${url}${n.link}${n.link.includes('?') ? '&' : '?'}org=${u.org_id}` : home }))
+      const l = L(u.lang)
       await t.q('INSERT INTO wa_outbox(org_id,user_id,phone,lang,msg) VALUES($1,$2,$3,$4,$5)', [u.org_id, u.id, u.phone, l, JSON.stringify(alertText((k, ...a) => translate(l, k, ...a), u.name, u.org_name, rows, home))])
     })
   }
@@ -168,5 +173,6 @@ export function waRoutes(app: Hono<any>, { db, wa, fail, body, limit }: Kit) {
     try { await straight(u, to, alertText(tr, u.name, u.org_name, [{ text: tr('Tekan link ini untuk terima alert kerja pada nombor ini'), href }], href)) } catch (e) { await db.q('DELETE FROM wa_links WHERE user_id=$1', [u.id]); throw e }
     return c.json({ phone: to })
   })
+  app.delete('/api/me/phone/pending', async c => { await db.q('DELETE FROM wa_links WHERE user_id=$1', [c.get('user').id]); return c.json({ ok: true }) })
   app.delete('/api/me/phone', async c => { const u = c.get('user'); await db.q('UPDATE users SET phone=NULL,phone_at=NULL WHERE id=$1', [u.id]); await db.q('DELETE FROM wa_links WHERE user_id=$1', [u.id]); await db.q('DELETE FROM wa_outbox WHERE user_id=$1', [u.id]); return c.json({ ok: true }) })
 }

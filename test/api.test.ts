@@ -4,6 +4,7 @@ import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runRepeats } from '../server/repeats.ts'
+import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { store } from '../server/files.ts'
@@ -13,6 +14,8 @@ import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+let tg: Tg, tgSay: (m: string, b: any) => Response = () => Response.json({}); const tgLog: { m: string; body: any }[] = []
+let dialed: any[] = [], dialFail: any = null
 let wa: Wa, waSay: (u: string) => Response = () => Response.json({}); const waLog: { url: string; body: any; auth?: string }[] = []
 let db: DB, app: ReturnType<typeof createApp>
 let mail: ReturnType<typeof createMail>, broken = false
@@ -28,7 +31,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/'); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); app = createApp(db, { mail, files, wa })
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); app = createApp(db, { mail, files, wa, tg })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -216,6 +219,35 @@ test('WhatsApp: sambung, sahkan nombor, gabung, waktu senyap, ralat penyedia', a
   waSay = () => Response.json({ error: { code: 190, message: 'expired' } }, { status: 401 }); await give('Enam'); await age(5, t); await free(); await run(); await run(); const bad = await admin('GET', '/wa'); assert.match(bad.conf.error, /Meta menolak token/); assert.equal(bad.conf.ready, false)
   assert.equal((await admin('GET', '/notifications')).filter((n: any) => n.kind === 'wa').length, 1); waSay = () => Response.json({ display_phone_number: '+60 11', messages: [{ id: '1' }] }); await admin('PUT', '/wa', { kind: 'meta', ident: '1112223334', token: 'BARU' }); await db.q('UPDATE wa_outbox SET next_at=now()'); assert.equal((await run()).length, 1) // baris yang tertahan sampai selepas dibaiki
   await w('DELETE', '/me/phone'); await give('Tujuh'); await age(5, t); await free(); assert.equal((await run()).length, 0); await admin('DELETE', '/wa'); assert.equal((await admin('GET', '/wa')).conf, null)
+})
+test('Telegram: bot syarikat, tekan Start, gabung, sekat', async () => {
+  const w = await joinOrg('tg@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'TGP'), t = noon(), T1 = '123456:' + 'a'.repeat(35), T2 = '777777:' + 'b'.repeat(35)
+  let hook = '', updates: any[] = [], mode = 'ok'; const err = (n: number, d: string) => Response.json({ ok: false, error_code: n, description: d }, { status: n })
+  tgSay = (m, b) => m === 'getMe' ? Response.json({ ok: true, result: { id: mode === 'dua' ? 777777 : 123456, username: 'contoh_bot' } }) : m === 'getWebhookInfo' ? Response.json({ ok: true, result: { url: hook } }) : m === 'getUpdates' ? Response.json({ ok: true, result: updates.filter(x => x.update_id >= b.offset) }) : mode === 'sekat' ? err(403, 'Forbidden: bot was blocked by the user') : mode === 'token' ? err(401, 'Unauthorized') : Response.json({ ok: true, result: { message_id: 1 } })
+  const start = (id: number, token: string, type = 'private') => updates.push({ update_id: id, message: { text: '/start ' + token, chat: { id: 55, type }, from: { first_name: 'Wan', last_name: 'T' } } }), give = (title: string) => admin('POST', `/projects/${p.id}/items`, { title, assignee_id: wid }), rest = () => db.q("UPDATE tg_config SET poll_at=NULL")
+  const run = async () => { await db.q("UPDATE notifications SET created_at=$1::timestamptz-interval '5 minutes' WHERE user_id=$2 AND tg_at IS NULL", [t.toISOString(), wid]); await db.q("UPDATE tg_chats SET sent_at=NULL,since=$1::timestamptz-interval '9 hours'", [t.toISOString()]); tgLog.length = 0; await tg.tick(t); return tgLog.filter(x => x.m === 'sendMessage' && x.body.chat_id === '55') }
+  await w('PUT', '/telegram', { token: T1 }, 403); await admin('PUT', '/telegram', { token: 'salah' }, 400); hook = 'https://lain'; await admin('PUT', '/telegram', { token: T1 }, 409); hook = ''; await w('POST', '/me/telegram', undefined, 400)
+  assert.equal((await admin('PUT', '/telegram', { token: T1 })).username, 'contoh_bot'); assert.ok(!JSON.stringify(await admin('GET', '/telegram')).includes('aaaa')); const other = client(); await other('POST', '/auth/signup', { name: 'Lain', email: 'tglain@x.test', password: 'rahsia123', workspace: 'Lain' }); await other('PUT', '/telegram', { token: T1 }, 409)
+  tgLog.length = 0; await tg.poll(); assert.equal(tgLog.length, 0) // tiada yang menunggu, tiada panggilan
+  const token = (await w('POST', '/me/telegram')).href.match(/^https:\/\/t\.me\/contoh_bot\?start=([\w-]+)$/)[1]; assert.ok(token.length <= 64)
+  start(10, token, 'group'); start(11, 'x'.repeat(32)); await tg.poll(); assert.equal((await w('GET', '/me/telegram')).name, null); start(12, token); await rest(); await tg.poll()
+  assert.deepEqual(await w('GET', '/me/telegram'), { on: true, bot: 'contoh_bot', name: 'Wan T', level: 'important', pending: false }); assert.match(tgLog.at(-1)!.body.text, /sudah disambung/); assert.equal(Number((await db.q('SELECT upd FROM tg_config'))[0].upd), 13)
+  await db.q('UPDATE notifications SET tg_at=now()'); const a = await give('A <x>'); await give('B'); const [one, extra] = await run(); assert.ok(one && !extra); assert.match(one.body.text, /2 alert baru/); assert.ok(one.body.text.includes(`kerja=${a.id}`) && one.body.text.includes('A &lt;x&gt;')); assert.equal((await run()).length, 0)
+  await w('PATCH', '/me/telegram', { level: 'off' }); await give('C'); assert.equal((await run()).length, 0); await w('PATCH', '/me/telegram', { level: 'important' })
+  mode = 'token'; assert.equal((await run()).length, 1); assert.match((await admin('GET', '/telegram')).conf.error, /menolak token/); assert.equal((await admin('GET', '/channels')).telegram, 'bad'); mode = 'ok'; await admin('PUT', '/telegram', { token: T1 }); await db.q('UPDATE tg_outbox SET next_at=now()'); assert.equal((await run()).length, 1)
+  mode = 'sekat'; await give('D'); await run(); assert.equal((await w('GET', '/me/telegram')).name, null); mode = 'ok'
+  const again = (await w('POST', '/me/telegram')).href.split('=')[1]; start(20, again); await rest(); await tg.poll(); assert.equal((await w('GET', '/me/telegram')).name, 'Wan T'); mode = 'dua'; await admin('PUT', '/telegram', { token: T2 }); assert.equal((await w('GET', '/me/telegram')).name, null) // bot lain perlu Start semula
+  await admin('DELETE', '/telegram'); assert.equal((await admin('GET', '/telegram')).conf, null)
+})
+test('email syarikat: alert guna SMTP sendiri, PIN tidak, rosak kembali ke server', async () => {
+  const w = await joinOrg('smtp@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'SMT'), t = noon(), x = { host: 'smtp.contoh.test', port: 587, login: 'u', secret: 'kunci-rahsia', sender: 'kerja@contoh.test', sender_name: 'Contoh' }
+  const run = async (title: string) => { await db.q('UPDATE notifications SET mailed_at=now() WHERE mailed_at IS NULL'); await admin('POST', `/projects/${p.id}/items`, { title, assignee_id: wid }); await db.q("UPDATE notifications SET created_at=$1::timestamptz-interval '5 minutes' WHERE mailed_at IS NULL", [t.toISOString()]); await db.q('UPDATE users SET mailed_at=NULL'); sent.length = 0; dialed = []; await mail.tick(t) }
+  await db.q('DELETE FROM outbox'); await w('PUT', '/mail', x, 403); await admin('PUT', '/mail', { ...x, port: 22 }, 400); await admin('PUT', '/mail', { ...x, sender_name: 'a\r\nBcc: b' }, 400); dialFail = Object.assign(new Error('x'), { code: 'EAUTH' }); await admin('PUT', '/mail', x, 400); dialFail = null
+  await admin('PUT', '/mail', x); assert.equal(dialed.at(-1).secret, 'kunci-rahsia'); assert.ok(!JSON.stringify(await admin('GET', '/mail')).includes('kunci-rahsia')); await admin('PUT', '/mail', { ...x, secret: undefined }); await admin('PUT', '/mail', { ...x, host: 'jahat.test', secret: undefined }, 400) // password lama tidak dihantar ke server lain
+  await run('Satu'); const mine = dialed.filter(m => m.to === 'smtp@x.test'); assert.equal(mine.length, 1); assert.equal(mine[0].from, 'kerja@contoh.test'); assert.equal(sent.filter(m => m.to === 'smtp@x.test').length, 0)
+  dialed = []; sent.length = 0; await client()('POST', '/auth/forgot', { email: 'smtp@x.test' }); await mail.tick(t); assert.equal(dialed.length, 0); assert.equal(sent.filter(m => m.to === 'smtp@x.test').length, 1)
+  dialFail = Object.assign(new Error('x'), { code: 'EAUTH' }); await run('Dua'); await mail.tick(t); dialFail = null; assert.equal(sent.filter(m => m.to === 'smtp@x.test').length, 1); assert.match((await admin('GET', '/mail')).conf.error, /menolak nama pengguna/); assert.equal((await admin('GET', '/channels')).email, 'bad')
+  await admin('DELETE', '/mail'); assert.equal((await admin('GET', '/channels')).email, 'ok')
 })
 test('fail: akses, paparan selamat, had, dan dibersihkan bila kerja dipadam', async () => {
   await joinOrg('fail@x.test'); const A = await cookieOf('a@x.test'), B = await cookieOf('fail@x.test'), C = await cookieOf('c@x.test'), p = await mk('umum', 'FIL', 'private'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Fail' })
