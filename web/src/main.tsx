@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Link, Route, Switch, useLocation, useSearch } from 'wouter'
-import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Timer, Search as SearchI, Users, Menu as MenuI, CalendarRange, Palmtree, UserCog, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Building2, Languages, Settings2, Smartphone, ChevronRight } from 'lucide-react'
+import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Timer, Search as SearchI, Users, Menu as MenuI, CalendarRange, Palmtree, UserCog, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Building2, Languages, Settings2, Smartphone, ChevronRight, Crown } from 'lucide-react'
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
 import { setTheme } from './theme.ts'
@@ -18,6 +18,7 @@ import { ConfirmPhone } from './wa.tsx'
 import { SchedulePage } from './schedule.tsx'
 import { ItemSheet, NewItem } from './item.tsx'
 import { Offline, openPhone, Strips } from './phone.tsx'
+import { PlanStrip, Receipt } from './plan.tsx'
 import { badge, installed, resume, start } from './push.ts'
 import { timed, TimerBar } from './time.tsx'
 
@@ -25,10 +26,11 @@ const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.
 const Auth = lazy(() => import('./auth.tsx').then(m => ({ default: m.Auth }))), Join = lazy(() => import('./auth.tsx').then(m => ({ default: m.Join })))
 const PhoneSheet = lazy(() => import('./install.tsx').then(m => ({ default: m.PhoneSheet })))
 const ApiDoc = lazy(() => import('./apidoc.tsx').then(m => ({ default: m.ApiDoc })))
+const OwnerPage = lazy(() => import('./owner.tsx').then(m => ({ default: m.OwnerPage })))
 const TimePage = lazy(() => import('./timesheet.tsx').then(m => ({ default: m.TimePage })))
 type Nav = readonly [string, string, any]
 const MAIN: Nav[] = [['/', T('Kerja saya'), HomeI], ['/jadual', T('Jadual'), CalendarRange], ['/pantau', T('Pantau'), Eye], ['/permohonan', T('Permohonan'), Inbox]]
-const ORG: Nav[] = [['/ahli', T('Ahli'), Users], ['/cuti', T('Cuti'), Palmtree]], CO: Nav = ['/syarikat', T('Tetapan'), Settings2]
+const ORG: Nav[] = [['/ahli', T('Ahli'), Users], ['/cuti', T('Cuti'), Palmtree]], CO: Nav = ['/syarikat', T('Tetapan'), Settings2], OWN: Nav = ['/pemilik', T('Urus platform'), Crown]
 const TIME: Nav = ['/masa', T('Masa'), Timer]
 const PROJ: Nav = ['/project', lang === 'en' ? 'Projects' : 'Project', FolderKanban]
 function App() {
@@ -89,16 +91,16 @@ function Shell({ u }: { u: any }) {
       <section className="side-p"><header><Link href="/project" aria-current={path === '/project' ? 'page' : undefined} title={T('Semua project')}><FolderKanban /><span>{PROJ[1]}</span></Link>{write && <button className="icon" aria-label={T('Project baru')} title={T('Project baru')} onClick={() => setNp(true)}><Plus /></button>}</header>
         {live.length > 8 && <input type="search" aria-label={T('Tapis project')} placeholder={T('Tapis project')} value={find} onChange={e => setFind(e.target.value)} />}
         <nav aria-label={T('Project')}>{list.map((p: any) => <Link key={p.id} href={`/p/${p.id}`} title={p.name} aria-current={here === p.id ? 'page' : undefined}><Weave seed={p.key} color={p.color} size={24} /><span>{p.name}</span>{p.visibility === 'private' && <Private />}{p.overdue > 0 && <b title={T('{0} lewat', p.overdue)}>{p.overdue}<span className="sr">{T('{0} lewat', p.overdue)}</span></b>}</Link>)}{!live.length && <p>{T('Belum ada project')}</p>}</nav></section>
-      <nav className="side-end" aria-label={T('Syarikat')}>{ORG.map(link)}{u.role === 'admin' && link(CO)}</nav>
+      <nav className="side-end" aria-label={T('Syarikat')}>{ORG.map(link)}{u.role === 'admin' && link(CO)}{u.owner && link(OWN)}</nav>
       <Menu className="side-me" label={T('Menu akaun')} items={acc} trigger={<><Face name={u.name} id={u.id} size={34} /><span>{u.name}<small>{u.email}</small></span><ChevronsUpDown /></>} /></aside>
     <header className="top"><Link href="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Selaras</Link><Link href="/cari" className="icon" aria-label={T('Cari')}><SearchI /></Link>{bellB}</header>
     <div className="run-m"><TimerBar open={open} /></div>
-    <main className="main"><Strips /><Suspense fallback={<Loading />}><Switch>
-      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/masa"><TimePage open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/dokumen-api"><ApiDoc /></Route><Route path="/ahli"><People /></Route><Route path="/syarikat/:ch?">{p => <Company ch={p.ch} />}</Route>
+    <main className="main"><Strips /><PlanStrip /><Suspense fallback={<Loading />}><Switch>
+      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/masa"><TimePage open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/dokumen-api"><ApiDoc /></Route><Route path="/ahli"><People /></Route><Route path="/resit/:id">{p => <Receipt id={p.id} />}</Route><Route path="/pemilik/:tab?">{p => <OwnerPage tab={p.tab} />}</Route><Route path="/syarikat/:ch?">{p => <Company ch={p.ch} />}</Route>
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></Suspense></main>
-    <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/masa', '/pantau', '/permohonan', '/ahli', '/cuti', '/syarikat', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
+    <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/masa', '/pantau', '/permohonan', '/ahli', '/cuti', '/syarikat', '/pemilik', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
     {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun, warna dan log masuk')}</small></span></Link>
-      <nav className="more-grid" aria-label={T('Menu utama')}>{[...main.slice(2), ...ORG, ...(u.role === 'admin' ? [CO] : [])].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I />{l}</Link>)}</nav>
+      <nav className="more-grid" aria-label={T('Menu utama')}>{[...main.slice(2), ...ORG, ...(u.role === 'admin' ? [CO] : []), ...(u.owner ? [OWN] : [])].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I />{l}</Link>)}</nav>
       {!installed && <button className="more-me more-ph" onClick={() => { setMore(false); openPhone() }}><Smartphone /><span>{T('Selaras di phone')}<small>{T('Pasang dan hidupkan alert')}</small></span><ChevronRight /></button>}
       {u.orgs.length > 1 && <label className="row"><span>{T('Syarikat')}</span><select value={u.org_id} onChange={e => swapTo(+e.target.value)}>{u.orgs.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
       <div className="more-end"><LangPick save /><button className="btn ghost" onClick={leave}><LogOut size={17} />{T('Log keluar')}</button></div></div></Sheet>}

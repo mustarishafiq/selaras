@@ -11,7 +11,7 @@ import { serverText, translate, type Lang } from '../shared/i18n.ts'
 export type Mail = { to: string; subject: string; text: string; html: string }
 export type Sender = (m: Mail) => Promise<unknown>
 // Alert yang perlu tindakan. Yang lain (komen, siap, ringkasan) hanya dihantar kalau orang itu pilih "semua".
-export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security', 'wa', 'tg', 'mail', 'hook', 'key']
+export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security', 'wa', 'tg', 'mail', 'hook', 'key', 'bill']
 const WAIT = 3, GAP = 15, OPEN = 7, CLOSE = 22 // minit, minit, jam
 
 // Tiada email atau WhatsApp pada waktu malam.

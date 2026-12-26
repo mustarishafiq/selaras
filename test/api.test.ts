@@ -14,11 +14,15 @@ import { createServer as web } from 'node:http'
 import { API } from '../shared/api.ts'
 import { store } from '../server/files.ts'
 import { sign } from '../server/hooks.ts'
+import { createBilling, type Billing } from '../server/billing.ts'
+import { billplzSign, byName, dokuSign } from '../server/gateways.ts'
+import { signed } from '../server/webhooks.ts'
 import { createServer } from 'node:net'
 import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+let billing: Billing, paySay: (u: string, i: any) => Response = () => Response.json({}); const payLog: { url: string; body: string; auth: string }[] = []
 let push: Push, pushSay: (u: string) => number = () => 201; const pushLog: { url: string; h: Record<string, string>; body: Buffer }[] = []
 let hooks: Hooks, hookSay: (u: string) => number | Error = () => 200; const hookLog: { url: string; h: Record<string, string>; body: any; raw: string }[] = []
 let tg: Tg, tgSay: (m: string, b: any) => Response = () => Response.json({}); const tgLog: { m: string; body: any }[] = []
@@ -38,7 +42,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); hooks = createHooks(db, { url: 'https://kerja.test/', call: async (url, h, raw) => { const body = String(raw); hookLog.push({ url, h, body: JSON.parse(body), raw: body }); const r = hookSay(url); if (r instanceof Error) throw r; return { status: r, reply: 'jawab ' + r } } }); push = createPush(db, { url: 'https://kerja.test', call: async (url, h, body) => { pushLog.push({ url, h, body: body as Buffer }); return { status: pushSay(url), reply: '' } } }); app = createApp(db, { mail, files, wa, tg, hooks, push, url: 'https://kerja.test/' })
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); hooks = createHooks(db, { url: 'https://kerja.test/', call: async (url, h, raw) => { const body = String(raw); hookLog.push({ url, h, body: JSON.parse(body), raw: body }); const r = hookSay(url); if (r instanceof Error) throw r; return { status: r, reply: 'jawab ' + r } } }); push = createPush(db, { url: 'https://kerja.test', call: async (url, h, body) => { pushLog.push({ url, h, body: body as Buffer }); return { status: pushSay(url), reply: '' } } }); billing = createBilling(db, { url: 'https://kerja.test/', call: async (url, i) => { payLog.push({ url, body: String(i.body ?? ''), auth: (i.headers as any).authorization }); return paySay(url, i) } }); app = createApp(db, { billing, mail, files, wa, tg, hooks, push, url: 'https://kerja.test/' })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -645,4 +649,74 @@ test('push: hidupkan, gabung, senyap, matikan dan log keluar', async () => {
   await v('POST', '/auth/logout'); assert.equal((await db.q(`SELECT 1 FROM push_subs WHERE endpoint=$1`, [a.sub.endpoint])).length, 0)
   await u('POST', '/push', { ...a.sub, hello: true }); await add('Tamat'); await db.q(`UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id=$1`, [uid]); assert.equal((await run()).length, 0, 'sesi tamat')
   await db.q(`UPDATE sessions SET expires_at=now()+interval '5 days' WHERE user_id=$1`, [uid]); await u('GET', '/me'); assert.ok((await db.q(`SELECT 1 FROM sessions WHERE user_id=$1 AND expires_at>now()+interval '29 days'`, [uid])).length, 'sesi disambung')
+})
+
+test('Pelan: had orang, bayaran melalui gateway, tempoh ihsan dan kunci baca sahaja', async () => {
+  const [boss, bossId] = await newbie('bos@x.test'), [org] = await db.q('SELECT org_id id FROM memberships WHERE user_id=$1', [bossId]), post = (kind: string, body: string, headers: Record<string, string> = {}) => app.request('/api/pay/' + kind, { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } })
+  await db.q("UPDATE memberships SET role='admin' WHERE user_id=$1 AND org_id=$2", [bossId, org.id])
+  // Email dalam senarai pemilik tetapi belum disahkan tidak mendapat apa-apa.
+  process.env.PLATFORM_ADMINS = 'BOS@x.test'; await db.q('UPDATE users SET verified_at=NULL WHERE id=$1', [bossId]); await boss('GET', '/platform', undefined, 403)
+  await db.q('UPDATE users SET verified_at=now() WHERE id=$1', [bossId]); await outsider('GET', '/platform', undefined, 403); assert.equal((await boss('GET', '/me')).owner, true)
+  assert.equal((await boss('GET', '/billing')).on, false)
+
+  // Syarikat pelanggan yang berasingan.
+  const c = client(); await c('POST', '/auth/signup', { name: 'Pelanggan', email: 'pel@x.test', password: 'rahsia123', workspace: 'Kedai' }); const cid = (await c('GET', '/me')).id, [co] = await db.q('SELECT org_id id FROM memberships WHERE user_id=$1', [cid])
+  await db.q("UPDATE sessions SET created_at=now()-interval '1 hour' WHERE user_id=$1", [bossId]); await boss('PUT', '/platform/gateways/bank', { sandbox: false, conf: {} }, 403); await db.q('UPDATE sessions SET created_at=now()')
+  await boss('PATCH', '/platform', { exempt: true }); await boss('PATCH', '/platform', { enabled: true, seller: 'Kedai Selaras' })
+  const plans = (await boss('GET', '/platform')).plans, team = plans.find((p: any) => p.name === 'Team'); assert.equal((await boss('GET', '/billing')).on, false, 'syarikat pemilik dikecualikan')
+  assert.equal((await db.q('SELECT count(*)::int n FROM orgs o WHERE NOT plan_exempt AND plan_until IS NULL AND (SELECT count(*) FROM memberships WHERE org_id=o.id)>5'))[0].n, 0, 'syarikat besar sedia ada dapat 30 hari')
+
+  // Had 5 orang: jemputan yang belum diterima turut dikira, dan tempat disemak sekali lagi semasa menyertai.
+  const inv: string[] = []; for (let i = 0; i < 4; i++) inv.push((await c('POST', '/invites', { email: `k${i}@x.test`, role: 'member' })).token)
+  await c('POST', '/invites', { email: 'k9@x.test', role: 'member' }, 403); await c('POST', '/invites', { email: 'k3@x.test', role: 'member' })
+  for (let i = 0; i < 3; i++) await client()('POST', `/invites/${inv[i]}/accept`, { name: 'K' + i, password: 'rahsia123' })
+  await db.q("INSERT INTO memberships SELECT $1,id,'member' FROM users WHERE email='bos@x.test'", [co.id]); await client()('POST', `/invites/${inv[3]}/accept`, { name: 'K3', password: 'rahsia123' }, 403); assert.equal((await db.q("SELECT used_at FROM invites WHERE email='k3@x.test' ORDER BY id LIMIT 1"))[0].used_at, null)
+
+  // Gateway: kunci diuji sebelum disimpan, tidak pernah dipulangkan, dan mod ujian hanya untuk pemilik.
+  const conf = { key: 'kunci-rahsia-1', sign: 'tanda-rahsia-2', collection: 'abc' }
+  paySay = () => new Response('{}', { status: 401 }); await boss('PUT', '/platform/gateways/billplz', { sandbox: true, conf }, 400)
+  paySay = u => u.endsWith('/bills') ? Response.json({ id: 'BP1', url: 'https://www.billplz-sandbox.com/bills/BP1' }) : Response.json({ id: 'abc' }); await boss('PUT', '/platform/gateways/billplz', { sandbox: true, conf }); assert.ok(!JSON.stringify(await boss('GET', '/platform')).includes('rahsia-1'.slice(0, 7)))
+  assert.deepEqual((await c('GET', '/billing')).ways, []); await c('POST', '/billing/pay', { plan_id: team.id, cycle: 'month', way: 'billplz' }, 400)
+  await boss('PUT', '/platform/gateways/billplz', { sandbox: false, conf: { collection: 'abc' } }, 400); await boss('PUT', '/platform/gateways/billplz', { sandbox: false, conf })
+  paySay = u => u.endsWith('/bills') ? Response.json({ id: 'BP1', url: 'https://www.billplz.com/bills/BP1' }) : Response.json({ id: 'BP1', paid: false, state: 'due', paid_amount: 0 })
+  const g = await c('POST', '/billing/pay', { plan_id: team.id, cycle: 'month', way: 'billplz' }); assert.equal(g.url, 'https://www.billplz.com/bills/BP1'); assert.ok(new URLSearchParams(payLog.at(-1)!.body).get('callback_url') === 'https://kerja.test/api/pay/billplz')
+  const call = (o: Record<string, string>, key = conf.sign) => { const b = { id: 'BP1', paid: 'true', state: 'paid', amount: '5900', paid_amount: '5900', ...o }; return new URLSearchParams({ ...b, x_signature: billplzSign(key, Object.entries(b)) }).toString() }, now = async () => (await c('GET', '/billing'))
+  assert.equal((await post('billplz', call({}, 'palsu'))).status, 401); assert.equal((await post('billplz', call({ paid: 'false', state: 'due', paid_amount: '0' }))).status, 200); assert.equal((await now()).state, 'free')
+  assert.deepEqual((await Promise.all([1, 2, 3].map(() => post('billplz', call({}))))).map(r => r.status), [200, 200, 200])
+  let b = await now(); assert.equal(b.state, 'ok'); assert.equal(b.people, 25); assert.ok(b.days >= 28 && b.days <= 31, 'callback berulang hanya menambah satu bulan'); assert.equal(b.bills.length, 1)
+  await client()('POST', `/invites/${inv[3]}/accept`, { name: 'K3', password: 'rahsia123' })
+
+  // Bayaran kurang tidak mengaktifkan apa-apa, dan syarikat lain tidak nampak bil ini.
+  paySay = () => Response.json({ id: 'BP2', url: 'https://www.billplz.com/bills/BP2' }); const g2 = await c('POST', '/billing/pay', { plan_id: team.id, cycle: 'year', way: 'billplz' }), until = b.until
+  await post('billplz', call({ id: 'BP2', paid_amount: '100' })); assert.equal((await now()).until, until); assert.equal((await boss('GET', '/platform')).wait[0].note, 'Jumlah diterima RM1, bukan RM590'); await outsider('GET', '/billing/bills/' + g2.bill.ref, undefined, 404)
+  await c('POST', `/platform/bills/${g2.bill.id}/confirm`, {}, 403); await boss('POST', `/platform/bills/${g2.bill.id}/reject`, { note: 'Kurang' }); await boss('POST', `/platform/bills/${g2.bill.id}/confirm`, {}, 409)
+
+  // Callback hilang: halaman bil bertanya terus kepada penyedia.
+  paySay = (u, i) => i.method === 'POST' ? Response.json({ id: 'BP3', url: 'https://www.billplz.com/bills/BP3' }) : Response.json({ id: 'BP3', paid: true, state: 'paid', paid_amount: 5900 })
+  const g3 = await c('POST', '/billing/pay', { plan_id: team.id, cycle: 'month', way: 'billplz' }); assert.equal((await c('GET', '/billing/bills/' + g3.bill.ref)).state, 'paid'); assert.ok((await now()).days > 55)
+
+  // senangPay, SecurePay dan Bayarcash.
+  await db.q('DELETE FROM gateways'); paySay = (u, i) => u.includes('selaras-semak') ? new Response('{}', { status: 404 }) : u.includes('portals') ? Response.json({ data: [{ portal_key: 'P' }] }) : u.includes('validate') ? Response.json({ credential: true }) : u.includes('payment-intents') ? Response.json({ id: 'pi_1', url: 'https://bayar.test/1' }) : Response.json({ id: JSON.parse(i.body).id, payment: { checkout_url: 'https://doku.test/1' } })
+  await boss('PUT', '/platform/gateways/senangpay', { sandbox: false, conf: { client: 'C', secret: 's1', api: 'k' } }); await boss('PUT', '/platform/gateways/securepay', { sandbox: false, conf: { uid: 'U', token: 'T', sum: 'S' } }); await boss('PUT', '/platform/gateways/bayarcash', { sandbox: false, conf: { token: 't', secret: 'z', portal: 'X' } }, 400); await boss('PUT', '/platform/gateways/bayarcash', { sandbox: false, conf: { token: 't', secret: 'z', portal: 'P' } })
+  const pay = async (way: string, more = {}) => c('POST', '/billing/pay', { plan_id: team.id, cycle: 'month', way, ...more }), paid = async (ref: string) => (await db.q('SELECT state FROM bills WHERE ref=$1', [ref]))[0].state
+  const d = await pay('senangpay'), raw = JSON.stringify({ id: d.bill.ref, order: { amount: 59, currency: 'MYR' }, payment: { status: 'SUCCESS', amount: 59 } }), stamp = '2027-01-01T00:00:00Z'
+  assert.equal((await post('senangpay', raw, { 'client-id': 'C', 'request-timestamp': stamp, signature: dokuSign('s1', 'C', stamp, '/api/pay/senangpay', raw) })).status, 200); assert.equal(await paid(d.bill.ref), 'paid')
+  await c('POST', '/billing/pay', { plan_id: team.id, cycle: 'month', way: 'securepay' }, 400); const s = await pay('securepay', { phone: '0123456789' }); assert.equal(s.form.action, 'https://securepay.my/api/v1/payments'); const f = s.form.fields; assert.equal(f.checksum, byName('S', { buyer_email: f.buyer_email, buyer_name: f.buyer_name, buyer_phone: f.buyer_phone, callback_url: f.callback_url, order_number: f.order_number, product_description: f.product_description, redirect_url: f.redirect_url, transaction_amount: '59.00', uid: 'U' }))
+  const so: Record<string, string> = { order_number: s.bill.ref, payment_status: 'true', transaction_amount: '59.00', currency: 'MYR' }; await post('securepay', new URLSearchParams({ ...so, checksum: byName('S', so) }).toString()); assert.equal(await paid(s.bill.ref), 'paid')
+  const k = await pay('bayarcash'), all = ['record_type', 'transaction_id', 'exchange_reference_number', 'exchange_transaction_id', 'order_number', 'currency', 'amount', 'payer_name', 'payer_email', 'payer_bank_name', 'status', 'status_description', 'datetime'], ko: Record<string, string> = Object.fromEntries(all.map(x => [x, ''])); Object.assign(ko, { record_type: 'transaction', order_number: k.bill.ref, currency: 'MYR', amount: '59.00', status: '3' })
+  await post('billplz', call({})); await post('bayarcash', new URLSearchParams({ ...ko, checksum: byName('z', ko) }).toString()); assert.equal(await paid(k.bill.ref), 'paid')
+
+  // Pindahan bank dan link sendiri.
+  await boss('PUT', '/platform/gateways/bank', { sandbox: false, conf: { bank: 'Bank A', account: '123', holder: 'Selaras' } }); await boss('PUT', '/platform/gateways/link', { sandbox: false, conf: { label: 'Link kami', url: 'http://x.test' } }, 400); await boss('PUT', '/platform/gateways/link', { sandbox: false, conf: { label: 'Link kami', url: 'https://x.test/?r={ref}&a={amount}' } })
+  const t = await pay('bank'); assert.equal(t.bill.bank.account, '123'); assert.equal((await pay('bank')).bill.id, t.bill.id); await c('POST', `/billing/bills/${t.bill.ref}/sent`, { note: 'FT001' }); const w = (await boss('GET', '/platform')).wait; assert.equal(w[0].note, 'FT001'); await boss('POST', `/platform/bills/${w[0].id}/confirm`, {}); assert.equal(await paid(t.bill.ref), 'paid')
+  const l = await pay('link'); assert.equal(l.url, `https://x.test/?r=${l.bill.ref}&a=59.00`); const { secret } = await boss('GET', '/platform/link-secret'), lb = JSON.stringify({ ref: l.bill.ref, status: 'paid', amount: '59.00' }), ts = Math.floor(Date.now() / 1000)
+  await post('link', lb, { 'webhook-id': 'm1', 'webhook-timestamp': String(ts), 'webhook-signature': signed(secret, 'm1', ts, lb) }); assert.equal(await paid(l.bill.ref), 'paid')
+  const back = await app.request(`/api/pay/securepay/back?b=${s.bill.ref}`, { method: 'POST', headers: { origin: 'https://securepay.my', 'content-type': 'application/x-www-form-urlencoded' }, body: 'x=1' }); assert.equal(back.status, 303); assert.equal(back.headers.get('location'), '/syarikat/pelan?bil=' + s.bill.ref)
+
+  // Tamat tempoh: tujuh hari ihsan, kemudian baca sahaja kalau melebihi had percuma. Tiada data dibuang.
+  const pr = (await c('POST', '/projects', { name: 'Kedai', key: 'KD', template: 'it', visibility: 'org' })).id
+  await db.q("UPDATE orgs SET plan_until=now()-interval '2 days' WHERE id=$1", [co.id]); await billing.tick(); await billing.tick(); assert.equal((await now()).state, 'grace'); await c('PATCH', `/projects/${pr}`, { name: 'Kedai 2' }); assert.equal((await db.q("SELECT count(*)::int n FROM notifications WHERE org_id=$1 AND user_id=$2 AND text LIKE 'Pelan Team sudah tamat. Sambung%'", [co.id, cid]))[0].n, 1)
+  await db.q("UPDATE orgs SET plan_until=now()-interval '9 days' WHERE id=$1", [co.id]); const me = await c('GET', '/me'); assert.equal(me.plan.locked, true); await c('PATCH', `/projects/${pr}`, { name: 'Tak boleh' }, 403); await c('GET', `/projects/${pr}`); await c('PATCH', '/me', { lang: 'ms' })
+  await c('DELETE', `/members/${bossId}`); await c('PATCH', `/projects/${pr}`, { name: 'Boleh semula' })
+  await boss('PATCH', '/platform', { enabled: false }); delete process.env.PLATFORM_ADMINS
 })

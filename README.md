@@ -180,6 +180,28 @@ Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang di
 - Automation tidak dijalankan. Setiap penerima dapat satu alert ringkas, dan kerja yang memang sudah lewat semasa import tidak dihantar alert lewat.
 - Export mengikut tapisan yang sedang dipakai. Halaman Cari mengeksport sehingga 5,000 kerja merentas project.
 
+## Pelan dan bayaran
+
+Bayaran ditutup secara asal, jadi semua syarikat boleh guna Selaras tanpa had. Buka hanya kalau anda menjualnya kepada syarikat lain.
+
+1. Isi `PLATFORM_ADMINS` dengan email anda, tetapkan `APP_URL` (HTTPS) dan `SECRET_KEY`, kemudian mulakan semula server. Email itu mesti sudah disahkan melalui PIN, Google atau reset password.
+2. Buka **Urus platform**, tab **Cara bayar**, dan sambungkan yang anda guna: Billplz, Bayarcash, senangPay, SecurePay, pindahan bank atau link bayaran sendiri. Mulakan dengan mod ujian; ia hanya nampak pada akaun pemilik.
+3. Semak harga dan had di tab **Pelan**, kemudian hidupkan suis bayaran. Syarikat yang sudah melebihi had percuma mendapat 30 hari.
+
+- Harga tetap bagi setiap pelan, bukan bagi setiap orang. Bayaran dibuat di hadapan untuk sebulan atau setahun, tanpa potongan automatik.
+- Admin syarikat diingatkan 7 hari dan sehari sebelum tamat. Selepas tamat ada 7 hari lagi. Lepas itu syarikat kembali ke pelan percuma, dan hanya boleh membaca kalau ahlinya melebihi had percuma. Tiada data dipadam.
+- Bayaran hanya dikira selepas tandatangan penyedia dan jumlahnya disemak. Jumlah yang kurang masuk ke senarai **Perlu disahkan**.
+- senangPay menggunakan platform barunya (DOKU). Tampal `<APP_URL>/api/pay/senangpay` di Settings, Webhook dalam papan pemukanya. Akaun lama yang belum berpindah tidak disokong.
+- Resit bukan invois cukai atau e-Invois.
+
+Link bayaran sendiri boleh disahkan dengan tangan, atau oleh sistem anda melalui `POST <APP_URL>/api/pay/link`:
+
+```json
+{ "ref": "SLK…", "status": "paid", "amount": 59.00, "id": "nombor transaksi anda" }
+```
+
+Tandatangani dengan kunci dalam tetapan link itu, ikut format [Standard Webhooks](https://www.standardwebhooks.com) (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+
 ## Akses
 
 - Project private hanya boleh dilihat admin syarikat, ketua project dan orang terpilih.
@@ -189,4 +211,4 @@ Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang di
 
 ## Belum ada
 
-Imbasan virus untuk lampiran, billing SaaS, dan had cubaan login yang dikongsi antara beberapa server.
+Imbasan virus untuk lampiran, dan had cubaan login yang dikongsi antara beberapa server.

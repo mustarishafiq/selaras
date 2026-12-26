@@ -5,6 +5,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server'
 import { z } from 'zod'
+import { seat } from './billing.ts'
 import type { DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 
@@ -41,7 +42,7 @@ export async function settle(t: DB, kit: Pick<Kit, 'invite' | 'fail'>, uid: numb
   const i = await kit.invite(t, token)
   if (i.email !== email) kit.fail(403, 'Jemputan ini untuk email lain. Guna email yang dijemput.')
   if (!(await t.q('UPDATE invites SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [i.id])).length) kit.fail(409, 'Jemputan sudah digunakan')
-  await t.q('INSERT INTO memberships VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [i.org_id, uid, i.role])
+  await seat(t, i.org_id, uid, kit.fail); await t.q('INSERT INTO memberships VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [i.org_id, uid, i.role])
   return i.org_id
 }
 export type NewUser = { email: string; name: string; workspace?: string; invite?: string | null; hash?: string | null; verified?: boolean; handle?: string }

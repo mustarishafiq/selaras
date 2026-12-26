@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { openapi, PAGE, PRIO, RATE } from '../shared/api.ts'
 import { SERVER, serverText, translate, type Lang } from '../shared/i18n.ts'
 import type { Core, User } from './app.ts'
+import { barred, LOCKED } from './billing.ts'
 import type { DB } from './db.ts'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -48,6 +49,7 @@ export function apiV1({ db, url = '', visible, core, itemPatch }: { db: DB; url?
     const now = Date.now(), r = rate.get(k.key_id); if (rate.size > 5000) for (const [a, b] of rate) if (now - b.at > 6e4) rate.delete(a)
     if (!r || now - r.at > 6e4) rate.set(k.key_id, { n: 1, at: now }); else if (++r.n > RATE) { c.header('Retry-After', String(Math.ceil((r.at + 6e4 - now) / 1000))); return c.json({ error: serverText(say(c), 'Terlalu banyak permintaan. Cuba semula sebentar lagi.') }, 429) }
     if (c.req.method !== 'GET' && !k.can_write) fail(403, 'Kunci API ini hanya boleh membaca')
+    if (await barred(db, k.org_id, c.req.method, '/api/v1')) fail(403, LOCKED)
     if (k.stale) await db.q('UPDATE api_keys SET used_at=now() WHERE id=$1', [k.key_id])
     c.set('user', { id: k.id, name: k.name, email: k.email, role: k.role, org_id: k.org_id, org_name: k.org_name, lang: k.lang }); c.set('write', k.can_write); await next()
   })

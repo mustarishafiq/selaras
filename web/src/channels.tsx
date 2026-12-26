@@ -1,6 +1,6 @@
 // Tetapan syarikat: satu tab untuk setiap saluran alert. Bahagian bawah ialah kad Alert di halaman Akaun.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Check, CircleCheck, KeyRound, Mail as MailI, MoreHorizontal, Pencil, Send, Smartphone, TriangleAlert, Unplug } from 'lucide-react'
+import { ArrowUpRight, Check, CircleCheck, KeyRound, Layers, Mail as MailI, MoreHorizontal, Pencil, Send, Smartphone, TriangleAlert, Unplug } from 'lucide-react'
 import { Link } from 'wouter'
 import { alertText, phoneOf, showPhone } from '../../shared/wa.ts'
 import { translate } from '../../shared/i18n.ts'
@@ -9,6 +9,7 @@ import { act, ago, api, me, qc, toast, useGet } from './lib.ts'
 import { ask, Menu, SheetFoot, type MenuItem } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 import { WaIcon, WaPage } from './wa.tsx'
+import { PlanPage } from './plan.tsx'
 import { DeviceLine } from './phone.tsx'
 import { ApiIcon, HookIcon, HookPage, KeysPage } from './connect.tsx'
 
@@ -76,11 +77,11 @@ function MailForm({ now, onClose }: { now: any; onClose: () => void }) {
 }
 
 export function Company({ ch }: { ch?: string }) {
-  const u = me(), { data: s } = useGet(u.role === 'admin' ? '/channels' : null), now = CH.find(x => x[0] === ch)?.[0] ?? 'whatsapp'
+  const u = me(), { data: s } = useGet(u.role === 'admin' ? '/channels' : null), tabs = u.plan ? [['pelan', T('Pelan'), Layers] as const, ...CH] : CH, now = tabs.find(x => x[0] === ch)?.[0] ?? 'whatsapp'
   if (u.role !== 'admin') return <Empty title={T('Hanya admin boleh ubah tetapan syarikat.')} />
   const word: Record<string, string> = { ok: T('Aktif'), bad: T('Terhenti'), wait: T('Belum siap'), some: T('Ada kunci'), shut: T('Ditutup') }
-  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className="ch-tabs" aria-label={T('Bahagian tetapan')}>{CH.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={s?.[k] ?? ''}>{s ? k === 'webhook' && s[k] === 'bad' ? T('Ada masalah') : word[s[k]] ?? (k === 'webhook' || k === 'api' ? T('Belum digunakan') : T('Belum disambung')) : '\u00a0'}</small></span></Link>)}</nav>
-    {now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : now === 'webhook' ? <HookPage /> : now === 'api' ? <KeysPage /> : <WaPage />}</>
+  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className={u.plan ? 'ch-tabs six' : 'ch-tabs'} aria-label={T('Bahagian tetapan')}>{tabs.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={k === 'pelan' ? u.plan.state === 'ended' || u.plan.state === 'grace' ? 'bad' : 'ok' : s?.[k] ?? ''}>{k === 'pelan' ? u.plan.state === 'grace' ? T('Sudah tamat') : TS(u.plan.name) : s ? k === 'webhook' && s[k] === 'bad' ? T('Ada masalah') : word[s[k]] ?? (k === 'webhook' || k === 'api' ? T('Belum digunakan') : T('Belum disambung')) : '\u00a0'}</small></span></Link>)}</nav>
+    {now === 'pelan' ? <PlanPage /> : now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : now === 'webhook' ? <HookPage /> : now === 'api' ? <KeysPage /> : <WaPage />}</>
 }
 
 // ---- Halaman Akaun

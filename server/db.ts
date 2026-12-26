@@ -156,6 +156,20 @@ CREATE OR REPLACE FUNCTION hook_track() RETURNS trigger LANGUAGE plpgsql AS $$ D
 CREATE OR REPLACE TRIGGER items_hook AFTER INSERT OR UPDATE OR DELETE ON items FOR EACH ROW EXECUTE FUNCTION hook_track();
 CREATE OR REPLACE TRIGGER comments_hook AFTER INSERT ON comments FOR EACH ROW EXECUTE FUNCTION hook_track();
 CREATE OR REPLACE TRIGGER approvals_hook AFTER INSERT OR UPDATE OF state ON approvals FOR EACH ROW EXECUTE FUNCTION hook_track();
+CREATE TABLE IF NOT EXISTS billing(one boolean PRIMARY KEY DEFAULT true CHECK(one), enabled boolean NOT NULL DEFAULT false, seller text NOT NULL DEFAULT '');
+INSERT INTO billing DEFAULT VALUES ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS plans(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, month int NOT NULL CHECK(month>=0), year int NOT NULL CHECK(year>=0), people int NOT NULL CHECK(people>0), gb int NOT NULL CHECK(gb>0), free boolean NOT NULL DEFAULT false, active boolean NOT NULL DEFAULT true);
+CREATE UNIQUE INDEX IF NOT EXISTS one_free_plan ON plans(free) WHERE free;
+INSERT INTO plans(name,month,year,people,gb,free) SELECT * FROM (VALUES('Percuma',0,0,5,1,true),('Team',5900,59000,25,20,false),('Bisnes',19900,199000,100,100,false)) v(a,b,c,d,e,f) WHERE NOT EXISTS(SELECT 1 FROM plans);
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS plan_id int REFERENCES plans;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS plan_until timestamptz;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS plan_rate float8 NOT NULL DEFAULT 0;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS plan_exempt boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS gateways(kind text PRIMARY KEY, conf text NOT NULL, enabled boolean NOT NULL DEFAULT false, sandbox boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS bills(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, ref text NOT NULL UNIQUE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, plan_id int NOT NULL REFERENCES plans, cycle text NOT NULL CHECK(cycle IN('month','year')), amount int NOT NULL CHECK(amount>0), title text NOT NULL, payer text NOT NULL, gateway text NOT NULL, sandbox boolean NOT NULL DEFAULT false, gateway_ref text, paid_ref text, state text NOT NULL DEFAULT 'open' CHECK(state IN('open','review','paid','rejected','expired')), note text NOT NULL DEFAULT '', failed_at timestamptz, checked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), paid_at timestamptz, from_at timestamptz, until_at timestamptz, by_id int REFERENCES users ON DELETE SET NULL);
+CREATE INDEX IF NOT EXISTS bills_org ON bills(org_id,id DESC);
+CREATE INDEX IF NOT EXISTS bills_wait ON bills(state,id DESC) WHERE state IN('open','review');
+CREATE INDEX IF NOT EXISTS bills_gate ON bills(gateway,gateway_ref);
 `
 const DATE = 1082
 
