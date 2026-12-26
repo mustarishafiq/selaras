@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS tg_config(org_id int PRIMARY KEY REFERENCES orgs ON D
 CREATE TABLE IF NOT EXISTS tg_chats(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, chat_id text NOT NULL, name text NOT NULL, level text NOT NULL DEFAULT 'important' CHECK(level IN('important','all','off')), since timestamptz NOT NULL DEFAULT now(), sent_at timestamptz, PRIMARY KEY(org_id,user_id));
 CREATE TABLE IF NOT EXISTS tg_links(token_hash text PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS tg_outbox(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, chat_id text NOT NULL, text text NOT NULL, attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE users ADD COLUMN IF NOT EXISTS push text NOT NULL DEFAULT 'important' CHECK(push IN('important','all','off'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS push_at timestamptz;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS push_at timestamptz;
+CREATE INDEX IF NOT EXISTS notif_push ON notifications(created_at) WHERE push_at IS NULL AND read_at IS NULL;
+CREATE TABLE IF NOT EXISTS push_keys(one int PRIMARY KEY DEFAULT 1 CHECK(one=1), pub text NOT NULL, priv text NOT NULL);
+CREATE TABLE IF NOT EXISTS push_subs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, session_hash text NOT NULL UNIQUE REFERENCES sessions ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, endpoint text NOT NULL UNIQUE, p256dh text NOT NULL, auth text NOT NULL, device text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz);
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS push_off boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id);
+CREATE TABLE IF NOT EXISTS push_outbox(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, sub_id int NOT NULL REFERENCES push_subs ON DELETE CASCADE, body text NOT NULL, attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS mail_config(org_id int PRIMARY KEY REFERENCES orgs ON DELETE CASCADE, host text NOT NULL, port int NOT NULL, login text NOT NULL, secret text NOT NULL, sender text NOT NULL, sender_name text NOT NULL, error text, sent_at timestamptz);
 ALTER TABLE outbox ADD COLUMN IF NOT EXISTS org_id int REFERENCES orgs ON DELETE CASCADE;
 CREATE TABLE IF NOT EXISTS wa_links(token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, phone text NOT NULL, expires_at timestamptz NOT NULL);

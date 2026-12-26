@@ -14,7 +14,7 @@ import type { DB } from './db.ts'
 import { isPublic } from './mail.ts'
 import { lock, unlock, WaError } from './wa.ts'
 
-export type Post = (url: string, headers: Record<string, string>, body: string) => Promise<{ status: number; reply: string }>
+export type Post = (url: string, headers: Record<string, string>, body: string | Buffer) => Promise<{ status: number; reply: string }>
 const inHouse = () => process.env.ALLOW_PRIVATE_WEBHOOKS === '1'
 export const goodUrl = (s: string) => { try { const u = new URL(s); return u.protocol === 'https:' || (inHouse() && u.protocol === 'http:') } catch { return false } }
 // Sambung hanya ke alamat yang sudah disemak, dan jangan ikut redirect, supaya webhook tidak boleh mencapai rangkaian dalaman.

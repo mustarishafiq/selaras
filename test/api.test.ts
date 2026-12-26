@@ -8,7 +8,8 @@ import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { createHooks, post as postOut, type Hooks } from '../server/webhooks.ts'
-import { createHmac } from 'node:crypto'
+import { createPush, seal, type Push } from '../server/push.ts'
+import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, verify } from 'node:crypto'
 import { createServer as web } from 'node:http'
 import { API } from '../shared/api.ts'
 import { store } from '../server/files.ts'
@@ -18,6 +19,7 @@ import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+let push: Push, pushSay: (u: string) => number = () => 201; const pushLog: { url: string; h: Record<string, string>; body: Buffer }[] = []
 let hooks: Hooks, hookSay: (u: string) => number | Error = () => 200; const hookLog: { url: string; h: Record<string, string>; body: any; raw: string }[] = []
 let tg: Tg, tgSay: (m: string, b: any) => Response = () => Response.json({}); const tgLog: { m: string; body: any }[] = []
 let dialed: any[] = [], dialFail: any = null
@@ -36,7 +38,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); hooks = createHooks(db, { url: 'https://kerja.test/', call: async (url, h, body) => { hookLog.push({ url, h, body: JSON.parse(body), raw: body }); const r = hookSay(url); if (r instanceof Error) throw r; return { status: r, reply: 'jawab ' + r } } }); app = createApp(db, { mail, files, wa, tg, hooks, url: 'https://kerja.test/' })
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); hooks = createHooks(db, { url: 'https://kerja.test/', call: async (url, h, raw) => { const body = String(raw); hookLog.push({ url, h, body: JSON.parse(body), raw: body }); const r = hookSay(url); if (r instanceof Error) throw r; return { status: r, reply: 'jawab ' + r } } }); push = createPush(db, { url: 'https://kerja.test', call: async (url, h, body) => { pushLog.push({ url, h, body: body as Buffer }); return { status: pushSay(url), reply: '' } } }); app = createApp(db, { mail, files, wa, tg, hooks, push, url: 'https://kerja.test/' })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -611,4 +613,36 @@ test('webhook: sambungan sebenar tidak masuk rangkaian dalaman dan tidak ikut re
     process.env.ALLOW_PRIVATE_WEBHOOKS = '1'; const r = await postOut(`http://localhost:${port}/a`, { 'content-type': 'application/json' }, '{"é":1}'); assert.equal(r.status, 200); assert.equal(r.reply.length, 1000); assert.deepEqual(seen[0], ['/a', `localhost:${port}`, '{"é":1}'])
     assert.equal((await postOut(`http://localhost:${port}/pindah`, {}, '{}')).status, 302); assert.equal(seen.length, 2)
   } finally { delete process.env.ALLOW_PRIVATE_WEBHOOKS; srv.close() }
+})
+
+const B = (s: string) => Buffer.from(s, 'base64url')
+const gadget = (n: string) => { const k = createECDH('prime256v1'), auth = Buffer.alloc(16, n); k.generateKeys(); const pub = k.getPublicKey()
+  return { sub: { endpoint: `https://push.test/${n}`, keys: { p256dh: pub.toString('base64url'), auth: auth.toString('base64url') }, device: 'Android, Chrome' }, open(b: Buffer) { const salt = b.subarray(0, 16), from = b.subarray(21, 86), h = (i: Buffer, s: Buffer, f: Buffer, l: number) => Buffer.from(hkdfSync('sha256', i, s, f, l)), ikm = h(k.computeSecret(from), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, from]), 32), d = createDecipheriv('aes-128-gcm', h(ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16), h(ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12)); d.setAuthTag(b.subarray(-16)); const o = Buffer.concat([d.update(b.subarray(86, -16)), d.final()]); assert.equal(o.at(-1), 2); return JSON.parse(o.subarray(0, -1).toString()) } } }
+test('push: isi dikunci sama seperti contoh dalam RFC 8291', () => {
+  const e = createECDH('prime256v1'); e.setPrivateKey(B('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'))
+  assert.equal(seal('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', B('DGv6ra1nlYgDCS1FRnbzlw'), e).toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
+})
+test('push: hidupkan, gabung, senyap, matikan dan log keluar', async () => {
+  const [u, uid] = await newbie('push1@x.test'), a = gadget('a'), p = await admin('POST', '/projects', { name: 'PU', key: 'PU', template: 'it', visibility: 'org' }), day = new Date(); day.setUTCHours(4, 0, 0, 0)
+  await db.q('UPDATE notifications SET push_at=now()')
+  const run = async (wait = 30) => { pushLog.length = 0; await db.q(`UPDATE users SET push_at=NULL`); await db.q(`UPDATE push_subs SET created_at=now()-interval '1 day'`); await db.q(`UPDATE notifications SET created_at=$1::timestamptz-make_interval(secs=>$2) WHERE push_at IS NULL AND user_id=$3`, [day.toISOString(), wait, uid]); await db.q(`UPDATE push_subs SET created_at=$1::timestamptz-interval '1 day'`, [day.toISOString()]); await push.tick(day); return pushLog.map(x => x) }
+  await u('POST', '/push', { ...a.sub, endpoint: 'http://push.test/a' }, 400); await u('POST', '/push', { ...a.sub, keys: { ...a.sub.keys, auth: 'eA' } }, 400); await u('POST', '/push/test', undefined, 404)
+  await u('POST', '/push', { ...a.sub, hello: true }); assert.equal(pushLog.length, 1); assert.equal(a.open(pushLog[0].body).tag, 'uji')
+  // Pengenalan server (VAPID) sah dan untuk alamat push itu sahaja.
+  const [, t, k] = /^vapid t=(.+), k=(.+)$/.exec(pushLog[0].h.authorization)!, [h1, b1, s1] = t.split('.'), pub = B(k), claim = JSON.parse(B(b1).toString()); assert.equal(claim.aud, 'https://push.test'); assert.equal(claim.sub, 'https://kerja.test'); assert.ok(claim.exp * 1000 - Date.now() < 86400_000)
+  assert.ok(verify('sha256', Buffer.from(`${h1}.${b1}`), { key: createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } }), dsaEncoding: 'ieee-p1363' }, B(s1))); assert.equal((await u('GET', '/push')).key, k)
+  const add = (title: string) => admin('POST', `/projects/${p.id}/items`, { title, assignee_id: uid }), i = await add('Satu'); assert.equal((await run(5)).length, 0, 'tunggu 15 saat'); let g = await run(); assert.equal(g.length, 1); let n = a.open(g[0].body); assert.match(n.body, /Satu/); assert.equal(n.url, `https://kerja.test/?org=${n.url.match(/org=(\d+)/)[1]}&kerja=${i.id}`); assert.equal(n.n, 1); assert.equal((await run()).length, 0)
+  await add('Dua'); await add('Tiga'); g = await run(); assert.equal(g.length, 1, 'digabung'); n = a.open(g[0].body); assert.match(n.title, /2 alert baru/); assert.match(n.body, /Dua[\s\S]*Tiga/); assert.match(n.url, /alert=1/)
+  await add('Dibaca'); await u('POST', '/notifications/read', {}); assert.equal((await run()).length, 0, 'sudah dibaca'); await add('Malam'); day.setUTCHours(18); assert.equal((await run()).length, 0, '2 pagi'); day.setUTCHours(4); assert.equal((await run()).length, 1)
+  await u('PATCH', '/push', { level: 'off' }); await add('Tutup'); assert.equal((await run()).length, 0); await u('PATCH', '/push', { level: 'important' }); await run()
+  // Server push sibuk: cuba lagi. Langganan mati: buang.
+  pushSay = () => 503; await add('Sibuk'); assert.equal((await run()).length, 1); pushSay = () => 201; await db.q('UPDATE push_outbox SET next_at=now()'); assert.equal((await run()).length, 1); assert.equal((await db.q('SELECT 1 FROM push_outbox')).length, 0)
+  pushSay = () => 410; await add('Mati'); await run(); assert.equal((await u('GET', '/push')).devices.length, 0); pushSay = () => 201; assert.ok((await u('POST', '/push', a.sub)).id, 'langganan mati boleh disambung sendiri')
+  // Dimatikan dari peranti lain: tidak menyambung sendiri, hanya bila orang itu tekan Hidupkan.
+  const d = (await u('GET', '/push')).devices[0]; assert.equal(d.here, true); await admin('DELETE', `/push/${d.id}`, undefined, 404); await u('DELETE', `/push/${d.id}`); assert.deepEqual(await u('POST', '/push', a.sub), { off: true }); await u('POST', '/push', { ...a.sub, hello: true })
+  // Orang lain log masuk pada phone yang sama: alert orang pertama berhenti di situ.
+  const [v] = await newbie('push2@x.test'); await v('POST', '/push', { ...a.sub, hello: true }); assert.equal((await u('GET', '/push')).devices.length, 0); assert.equal((await v('GET', '/push')).devices.length, 1)
+  await v('POST', '/auth/logout'); assert.equal((await db.q(`SELECT 1 FROM push_subs WHERE endpoint=$1`, [a.sub.endpoint])).length, 0)
+  await u('POST', '/push', { ...a.sub, hello: true }); await add('Tamat'); await db.q(`UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id=$1`, [uid]); assert.equal((await run()).length, 0, 'sesi tamat')
+  await db.q(`UPDATE sessions SET expires_at=now()+interval '5 days' WHERE user_id=$1`, [uid]); await u('GET', '/me'); assert.ok((await db.q(`SELECT 1 FROM sessions WHERE user_id=$1 AND expires_at>now()+interval '29 days'`, [uid])).length, 'sesi disambung')
 })

@@ -9,6 +9,7 @@ import { Health2, Line } from './project.tsx'
 import { Strip } from './find.tsx'
 import { Loom } from './art.tsx'
 import { ApprovalBox } from './item.tsx'
+import { PhoneNudge } from './phone.tsx'
 import { ask, Menu, SheetFoot } from './controls.tsx'
 import { PickFiles, upload } from './files.tsx'
 
@@ -24,7 +25,7 @@ export function Home({ open }: { open: (id: number) => void }) {
   const t = me().today, w = addDays(t, 7), g: [string, string, any[]][] = [[T('Dah lewat'), 'late', data.mine.filter((i: any) => i.due_date && i.due_date < t)], [T('Hari ini'), 'now', data.mine.filter((i: any) => i.due_date === t)], [T('Minggu ini'), '', data.mine.filter((i: any) => i.due_date > t && i.due_date <= w)], [T('Kemudian'), '', data.mine.filter((i: any) => !i.due_date || i.due_date > w)]]
   const late = g[0][2].length, now = g[1][2].length
   return <><header className="hello"><Loom seed={me().name} /><div><h1>{late ? T('{0} kerja dah lewat', late) : now ? T('{0} kerja perlu siap hari ini', now) : T('Tiada yang mendesak hari ini')}{late > 0 && now > 0 && T(', {0} perlu siap hari ini', now)}</h1><p>{data.done_week > 0 ? T('Anda siapkan {0} kerja dalam 7 hari lepas.', data.done_week) : T('{0} kerja ditugaskan kepada anda.', data.mine.length)}</p>{data.mine.length > 0 && <ul className="tiles" aria-label={T('Kerja anda')}>{data.mine.slice(0, 40).map((i: any, n: number) => <li key={i.id}><button className={i.due_date && i.due_date < t ? 'late' : i.due_date === t ? 'now' : ''} style={{ animationDelay: `${n * 25}ms` }} title={i.title} aria-label={i.title} onClick={() => open(i.id)} /></li>)}</ul>}</div></header>
-    <Strip pinned />
+    <PhoneNudge /><Strip pinned />
     {data.approvals.length > 0 && <section className="block"><h2>{T('Menunggu kelulusan anda')}</h2><div className="apps">{data.approvals.map((a: any) => <article key={a.approval_id} style={{ '--c': a.color } as CSSProperties}><button className="link" onClick={() => open(a.id)}>{a.title}</button><ApprovalBox id={a.approval_id} text={T('{0} dari {1} minta {2}, {3}.', a.requested_name ?? T('Seseorang'), a.project_name, a.to_name, ago(a.asked_at))} /></article>)}</div></section>}
     <Tenun rows={data.weave} />
     {!data.mine.length && <Empty title={T('Tiada kerja untuk anda')}><p>{T('Kerja yang ditugaskan kepada anda akan muncul di sini.')}</p></Empty>}

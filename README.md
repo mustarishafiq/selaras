@@ -147,6 +147,20 @@ Dokumentasi penuh ada dalam aplikasi di `/dokumen-api`, dan format OpenAPI di `/
 
 Kod: `server/api.ts`, `server/webhooks.ts` dan trigger `hook_track` dalam `server/db.ts`.
 
+## App phone dan notification
+
+Selaras ialah PWA: ia dipasang terus dari pelayar (Android, iPhone, Windows dan Mac) tanpa Play Store atau App Store. Panduan pemasangan ada dalam aplikasi di **Selaras di phone**.
+
+- **Perlu HTTPS.** Pelayar tidak membenarkan pemasangan atau notification pada alamat `http://`, kecuali `localhost`.
+- Kunci server untuk Web Push (VAPID) dibuat sendiri dan disimpan dalam database, jadi tiada akaun atau tetapan tambahan. Server perlu boleh menghubungi internet (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com` dan `*.notify.windows.com`).
+- Setiap orang menghidupkan alert pada setiap peranti di **Akaun > Alert**. Pada iPhone, Selaras mesti dipasang dahulu (iOS 16.4 ke atas).
+- Peranti terikat pada sesi log masuk. Log keluar, tukar password atau dibuang daripada syarikat turut menghentikan alert pada peranti itu.
+- Alert dihantar kira-kira 15 saat selepas perubahan, digabung, dan senyap dari 10 malam hingga 7 pagi. Isinya dikunci dari server Selaras hingga ke peranti.
+- Service worker (`web/sw.js`) menyimpan rangka aplikasi sahaja. Data kerja tidak disimpan pada peranti, jadi kerja tidak boleh dibuka tanpa internet.
+- Di Android, menu **Kongsi** dalam app lain boleh menghantar teks atau link terus ke Selaras sebagai kerja baru.
+
+Kod: `server/push.ts`, `web/sw.js`, `web/src/push.ts` dan `web/src/phone.tsx`.
+
 ## Jejak masa
 
 Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, dengan "Catat masa", atau terus dalam helaian mingguan di halaman "Masa".

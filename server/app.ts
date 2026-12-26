@@ -10,6 +10,7 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import { mailRoutes, type Mailer } from './mail.ts'
 import { createTg, tgRoutes, type Tg } from './tg.ts'
 import { apiV1, keyRoutes } from './api.ts'
+import { createPush, pushRoutes, type Push } from './push.ts'
 import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
@@ -261,7 +262,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks } = {}) {
+export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }), push = createPush(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks; push?: Push } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   // API awam guna kunci sendiri dan tidak pernah membaca cookie, jadi ia berada di luar semakan CSRF.
@@ -276,11 +277,12 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const now = Date.now(); if (tries.size > 5000) for (const [a, b] of tries) if (now - b.at > 9e5) tries.delete(a)
     const t = tries.get(k); if (!t || now - t.at > 9e5) tries.set(k, { n: 1, at: now }); else if (++t.n > max) fail(429, 'Terlalu banyak cubaan. Cuba semula dalam 15 minit.')
   }
+  // Sesi yang masih digunakan disambung sendiri, supaya app di phone tidak minta log masuk setiap bulan.
+  const keep = (c: Context, t: string) => setCookie(c, 'sid', t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 2592000, secure: process.env.COOKIE_SECURE === '1' })
   const login = async (c: Context, uid: number, org: number, extra: object = {}) => {
     const t = randomBytes(32).toString('base64url')
     await db.q(`INSERT INTO sessions VALUES($1,$2,$3,now()+interval '30 days')`, [sha(t), uid, org])
-    setCookie(c, 'sid', t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 2592000, secure: process.env.COOKIE_SECURE === '1' })
-    return c.json({ ok: true, ...extra })
+    keep(c, t); return c.json({ ok: true, ...extra })
   }
 
   const invite = async (q: DB, token: string) => (await q.q(`SELECT i.*,o.name org_name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha(token)]))[0] ?? fail(404, 'Jemputan ini sudah digunakan atau tamat tempoh')
@@ -347,9 +349,10 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const waKit = { db, wa, fail, body, limit }; waPublic(app, waKit)
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
-    c.set('user', u); await next()
+    if (u.aging) { await db.q(`UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1`, [sha(t!)]); keep(c, t!) }
+    delete u.aging; c.set('user', u); await next()
   })
   const { fresh, recent } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
@@ -517,7 +520,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
-  keyRoutes(app, { db, fail, body, num, admin, recent }); hookRoutes(app, { db, hooks, fail, body, num, admin })
+  keyRoutes(app, { db, fail, body, num, admin, recent }); hookRoutes(app, { db, hooks, fail, body, num, admin }); pushRoutes(app, { db, push, fail, body, num, limit, sid: c => sha(getCookie(c, 'sid') ?? '') })
   waRoutes(app, waKit); tgRoutes(app, { db, tg, fail, body, limit }); mailRoutes(app, { db, mail, fail, body, limit })
   repoRoutes(app, { db, url, fail, body, num, project, log, move: changeStatus, load: async (t, iid) => (await t.q(`${ITEM} WHERE i.id=$1`, [iid]))[0] })
   releaseRoutes(app, { db, fail, body, num, project, people })

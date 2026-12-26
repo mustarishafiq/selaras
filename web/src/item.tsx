@@ -70,20 +70,21 @@ function LinkAdd({ i }: { i: any }) {
   const { data = [] } = useGet(`/projects/${i.project_id}/items`), used = new Set([i.id, ...i.before.map((x: any) => x.id), ...i.after.map((x: any) => x.id)]), can = data.filter((x: any) => x.category !== 'done' && !used.has(x.id))
   return can.length ? <select className="link-add" aria-label={T('Tambah pautan')} value="" onChange={async e => { const r = await act('POST', '/links', { ids: [+e.target.value, i.id] }); if (r?.moved.length) toast(T('{0} kerja selepasnya turut bergerak', r.moved.length)) }}><option value="">{T('Pilih kerja yang mesti siap dahulu')}</option>{can.map((x: any) => <option key={x.id} value={x.id}>{x.code} {x.title}</option>)}</select> : null
 }
-export function NewItem({ onClose, pid }: { onClose: () => void; pid?: number }) {
+export function NewItem({ onClose, pid, start }: { onClose: () => void; pid?: number; start?: { title: string; description: string } }) {
   const { data: ps } = useGet('/projects'), can = (ps ?? []).filter((x: any) => !x.archived)
   const [sel, setSel] = useState<number | null>(pid ?? (Number(localStorage.getItem('last')) || null)), cur = can.find((x: any) => x.id === sel) ? sel : can[0]?.id
   const { data: p } = useGet(cur ? `/projects/${cur}` : null)
-  const [title, setTitle] = useState(''), [who, setWho] = useState(''), [d, setD] = useState(''), [type, setType] = useState(''), [vals, setVals] = useState<Record<string, any>>({}), [busy, setBusy] = useState(false), [fs, setFs] = useState<File[]>([])
+  const [title, setTitle] = useState(start?.title ?? ''), [note, setNote] = useState(start?.description ?? ''), [who, setWho] = useState(''), [d, setD] = useState(''), [type, setType] = useState(''), [vals, setVals] = useState<Record<string, any>>({}), [busy, setBusy] = useState(false), [fs, setFs] = useState<File[]>([])
   const req = p?.fields.filter((f: any) => f.required) ?? []
   if (ps && !can.length) return <Sheet title={T('Kerja baru')} onClose={onClose}><p>{T('Buat project dahulu, kemudian tambah kerja di dalamnya.')}</p></Sheet>
   return <Sheet title={T('{0} baru', p?.item_name ?? T('Kerja'))} onClose={onClose}><form className="stack" onSubmit={async e => {
     e.preventDefault(); setBusy(true)
-    const r = await act('POST', `/projects/${cur}/items`, { title, assignee_id: +who || null, due_date: d || null, ...(p.types.includes(type) ? { type } : {}), vals: Object.fromEntries(Object.entries(vals).filter(([k]) => p.fields.some((f: any) => String(f.id) === k))) })
+    const r = await act('POST', `/projects/${cur}/items`, { title, ...(note.trim() ? { description: note } : {}), assignee_id: +who || null, due_date: d || null, ...(p.types.includes(type) ? { type } : {}), vals: Object.fromEntries(Object.entries(vals).filter(([k]) => p.fields.some((f: any) => String(f.id) === k))) })
     if (r && fs.length) await upload(r.id, fs)
     setBusy(false); if (r) { localStorage.setItem('last', String(cur)); toast(T('{0} ditambah', r.code)); onClose() }
   }}>
     <Row label={T('Tajuk')}><input autoFocus required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder={T('Apa yang perlu dibuat?')} /></Row>
+    {start?.description && <Row label={T('Penerangan')}><textarea rows={4} value={note} onChange={e => setNote(e.target.value)} /></Row>}
     <Row label={T('Project')}><select value={cur ?? ''} onChange={e => { setSel(+e.target.value); setWho('') }}>{can.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row>
     <div className="two"><Row label={T('Tugaskan kepada')}><select value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Belum pasti')}</option>{p?.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row><Row label={T('Tarikh siap')}><DatePick label={T('Tarikh siap')} value={d || null} onChange={x => setD(x ?? '')} /></Row></div>
     {p?.types.length > 1 && <Row label={T('Jenis')}><select value={type || p.types[0]} onChange={e => setType(e.target.value)}>{p.types.map((t: string) => <option key={t}>{t}</option>)}</select></Row>}

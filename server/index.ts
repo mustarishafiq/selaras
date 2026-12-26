@@ -7,13 +7,17 @@ import { runRepeats } from './repeats.ts'
 import { createMail, smtp } from './mail.ts'
 import { createWa } from './wa.ts'
 import { createTg } from './tg.ts'
+import { createPush } from './push.ts'
 import { createHooks } from './webhooks.ts'
 import { store } from './files.ts'
 import { googleEnv } from './auth.ts'
 
-const out = smtp(), db = await openDb(), mail = createMail(db, out?.send ?? null, out?.url ?? process.env.APP_URL), wa = createWa(db), tg = createTg(db), hooks = createHooks(db), files = store()
-const app = createApp(db, { mail, files, wa, tg, hooks, google: googleEnv() })
+const out = smtp(), db = await openDb(), mail = createMail(db, out?.send ?? null, out?.url ?? process.env.APP_URL), wa = createWa(db), tg = createTg(db), hooks = createHooks(db), push = createPush(db), files = store()
+const app = createApp(db, { mail, files, wa, tg, hooks, push, google: googleEnv() })
+// Fail dalam /assets ada hash pada namanya, jadi ia tidak pernah berubah. Yang lain mesti disemak setiap kali.
+app.use('*', async (c, next) => { await next(); if (!c.req.path.startsWith('/api/')) c.header('cache-control', c.req.path.startsWith('/assets/') && c.res.ok ? 'public, max-age=31536000, immutable' : 'no-cache') })
 app.use('*', serveStatic({ root: './web/dist' }))
+app.get('/assets/*', c => c.text('Tidak dijumpai', 404))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))
 const alerts = async () => { await runRepeats(db).catch(e => console.error('Kerja berulang gagal:', e)); await runAlerts(db).catch(e => console.error('Alert gagal:', e)) }
 await alerts()
@@ -21,6 +25,7 @@ setInterval(alerts, 10 * 60_000)
 setInterval(() => mail.tick().catch(e => console.error('Email gagal:', e)), 10_000)
 setInterval(() => wa.tick().catch(e => console.error('WhatsApp gagal:', e)), 10_000)
 setInterval(() => tg.tick().catch(e => console.error('Telegram gagal:', e)), 10_000)
+setInterval(() => push.tick().catch(e => console.error('Push gagal:', e)), 5000)
 setInterval(() => tg.poll().catch(e => console.error('Telegram gagal:', e)), 3000)
 setInterval(() => hooks.tick().catch(e => console.error('Webhook gagal:', e)), 3000)
 setInterval(() => files.sweep(db).catch(e => console.error('Buang fail gagal:', e)), 60_000)
