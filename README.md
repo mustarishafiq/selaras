@@ -48,6 +48,7 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
 - `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
 - `server/views.ts`, `shared/filter.ts` tapisan dan carian
+- `server/sprints.ts`, `shared/sprint.ts` sprint, burndown dan velocity
 - `server/time.ts`, `shared/time.ts` jejak masa
 - `server/repeats.ts`, `shared/repeat.ts` kerja berulang
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
@@ -81,6 +82,15 @@ Halaman "Cari kerja" boleh tapis ikut project, orang, tarikh, keadaan dan keutam
 - Kiraan dan senarai sentiasa ikut akses orang yang membuka, termasuk untuk tapisan yang dikongsi.
 - "Saya" dalam tapisan yang dikongsi bermaksud orang yang membukanya.
 - Pencipta dan admin boleh ubah atau padam tapisan yang dikongsi. Had 50 tapisan setiap orang.
+
+## Laporan sprint
+
+Paparan "Sprint" ada dua bahagian: Rancang dan Laporan. Laporan tunjuk burndown (baki sebenar lawan rancangan), kerja yang ditambah atau dikeluarkan selepas mula, dan velocity enam sprint terakhir dengan anggaran bila backlog akan habis.
+
+- Kira ikut bilangan kerja, story point atau anggaran masa. Unit yang tiada data tidak ditunjuk.
+- Garis rancangan ikut hari bekerja dan cuti syarikat.
+- Setiap perubahan direkod oleh trigger `sprint_track` dalam database, jadi import, tindakan pukal dan padam turut dikira. Untuk sprint yang bermula sebelum ciri ini ada, sejarahnya dianggar daripada tarikh mula dan tarikh siap kerja.
+- Bila tutup sprint, kerja belum siap boleh dibawa ke sprint seterusnya atau balik ke backlog.
 
 ## Jejak masa
 

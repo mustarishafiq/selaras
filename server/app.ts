@@ -10,6 +10,7 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { sprintRoutes } from './sprints.ts'
 import { timeRoutes } from './time.ts'
 import { order, viewRoutes, where } from './views.ts'
 import { clean } from '../shared/filter.ts'
@@ -493,26 +494,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.patch('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'), b = await body(c, z.object({ enabled: z.boolean() })); await db.q('UPDATE rules SET enabled=$1 WHERE id=$2 AND project_id=$3', [b.enabled, num(c, 'rid'), p.id]); return c.json({ ok: true }) })
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
-  // Sprint
-  app.post('/api/projects/:id/sprints', async c => {
-    const p = await project(db, c.get('user'), num(c), 'write'), b = await body(c, z.object({ name, goal: z.string().max(300), start_date: date, end_date: date }))
-    if (b.start_date && b.end_date && b.start_date > b.end_date) fail(400, 'Tarikh mula mesti sebelum tarikh tamat')
-    await db.q('INSERT INTO sprints(project_id,name,goal,start_date,end_date) VALUES($1,$2,$3,$4,$5)', [p.id, b.name, b.goal, b.start_date, b.end_date]); return c.json({ ok: true })
-  })
-  app.post('/api/projects/:id/sprints/:sid/:do{start|close}', async c => {
-    const p = await project(db, c.get('user'), num(c), 'write'), sid = num(c, 'sid')
-    await db.tx(async t => {
-      const [s] = await t.q('SELECT * FROM sprints WHERE id=$1 AND project_id=$2 FOR UPDATE', [sid, p.id]); if (!s) fail(404, 'Sprint tidak dijumpai')
-      if (c.req.param('do') === 'start') {
-        if (s.state !== 'planned') fail(400, 'Sprint ini sudah dimulakan')
-        if ((await t.q(`SELECT 1 FROM sprints WHERE project_id=$1 AND state='active'`, [p.id])).length) fail(409, 'Tutup sprint yang sedang berjalan dahulu')
-        await t.q(`UPDATE sprints SET state='active',start_date=coalesce(start_date,$2::date) WHERE id=$1`, [sid, today()])
-      } else {
-        if (s.state !== 'active') fail(400, 'Sprint ini tidak aktif')
-        await t.q(`UPDATE sprints SET state='closed' WHERE id=$1`, [sid]); await t.q('UPDATE items SET sprint_id=NULL WHERE sprint_id=$1 AND done_at IS NULL', [sid])
-      }
-    }); return c.json({ ok: true })
-  })
+  sprintRoutes(app, { db, fail, body, num, project, calendar })
 
   // Kerja
   app.get('/api/projects/:id/items', async c => { const p = await project(db, c.get('user'), num(c)); return c.json(await db.q(`${ITEM} WHERE i.project_id=$1 ORDER BY i.rank,i.id`, [p.id])) })

@@ -30,8 +30,21 @@ await db.tx(async t => {
       await t.q(`UPDATE items SET assignee_id=$1,status_id=$2,done_at=CASE WHEN $3='done' THEN now()-interval '2 days' END,created_at=now()-make_interval(days=>$4::int) WHERE id=$5`, [who?.id ?? null, st[s].id, st[s].category, 6 + iid % 9, iid])
     }
     if (key === 'WEB') {
-      const [sp] = await t.q(`INSERT INTO sprints(project_id,name,goal,start_date,end_date,state) VALUES($1,'Sprint 1','Checkout stabil sebelum kempen',$2,$3,'active') RETURNING id`, [p.id, addDays(d, -5), addDays(d, 8)])
-      await t.q('UPDATE items SET sprint_id=$1 WHERE project_id=$2 AND num NOT IN(4,5)', [sp.id, p.id])
+      await t.q('UPDATE items SET points=(ARRAY[5,3,5,2,3,2,3])[num] WHERE project_id=$1', [p.id])
+      // Tiga sprint lama dan satu yang sedang berjalan, dengan sejarah supaya burndown dan velocity ada data.
+      const old = [['Sprint 1', 'Asas laman baru', ['Pilih jenis tulisan', 'Susun menu utama', 'Halaman hubungi kami', 'Borang langganan'], [3, 3, 2, 5], 3], ['Sprint 2', 'Katalog produk', ['Senarai produk', 'Tapis ikut harga', 'Gambar produk besar', 'Halaman saiz'], [5, 3, 3, 2], 4], ['Sprint 3', 'Troli dan bayaran', ['Troli belanja', 'Kod diskaun', 'Pilihan kurier', 'Ringkasan pesanan', 'Resit PDF'], [5, 3, 5, 2, 3], 4]] as const
+      const put = (sid: number, iid: number, n: number, done: boolean, pts: number, here = true) => t.q(`INSERT INTO sprint_log(sprint_id,item_id,at,here,done,points) VALUES($1,$2,now()+make_interval(days=>$3::int),$4,$5,$6)`, [sid, iid, n, here, done, pts])
+      for (const [k, [name, goal, titles, pts, ok]] of old.entries()) {
+        const from = -47 + k * 14, [o] = await t.q(`INSERT INTO sprints(project_id,name,goal,start_date,end_date,state,started_at,closed_at) VALUES($1,$2,$3,$4,$5,'closed',now()+make_interval(days=>$6::int)+interval '1 minute',now()+make_interval(days=>$6::int+12)) RETURNING id`, [p.id, name, goal, addDays(d, from), addDays(d, from + 11), from])
+        for (const [n, title] of titles.entries()) {
+          const iid = await createItem(t, danial, p, { title, points: pts[n] }), done = n < ok, at = from + 2 + n * 2
+          await t.q(`UPDATE items SET assignee_id=$1,status_id=$2,sprint_id=$3,created_at=now()+make_interval(days=>$4::int),done_at=now()+make_interval(days=>$5::int) WHERE id=$6`, [[danial, ravi, aina][n % 3].id, st.at(-1).id, o.id, from - 2, done ? at : from + 15, iid])
+          await t.q('DELETE FROM sprint_log WHERE item_id=$1', [iid]); await put(o.id, iid, from, false, pts[n]); if (done) await put(o.id, iid, at, true, pts[n])
+        }
+      }
+      const [sp] = await t.q(`INSERT INTO sprints(project_id,name,goal,start_date,end_date,state,started_at) VALUES($1,'Sprint 4','Checkout stabil sebelum kempen',$2,$3,'active',now()-interval '5 days'+interval '1 minute') RETURNING id`, [p.id, addDays(d, -5), addDays(d, 8)])
+      const cur = await t.q('UPDATE items SET sprint_id=$1 WHERE project_id=$2 AND num IN(1,2,3,6,7) RETURNING id,num,points,done_at IS NOT NULL done', [sp.id, p.id]); await t.q('DELETE FROM sprint_log WHERE sprint_id=$1', [sp.id])
+      for (const i of cur) { await put(sp.id, i.id, i.num === 2 ? -3 : -5, false, i.points); if (i.done) await put(sp.id, i.id, -2, true, i.points) }
     }
     if (key === 'MKT' || key === 'FIN') {
       const [i] = await t.q('SELECT id FROM items WHERE project_id=$1 AND num=$2', [p.id, key === 'MKT' ? 2 : 1])
@@ -43,15 +56,15 @@ await db.tx(async t => {
   for (const [x, y] of [[3, 4], [4, 5]]) await t.q(`INSERT INTO links SELECT a.id,b.id FROM items a JOIN items b ON b.project_id=a.project_id JOIN projects p ON p.id=a.project_id WHERE p.key='WEB' AND a.num=$1 AND b.num=$2`, [x, y])
   await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=4 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 3), addDays(d, 6)])
   await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=5 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 9), addDays(d, 12)])
-  // Contoh tapisan: satu dikongsi, satu milik Aina.
-  const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0], hr = await pid('HR'), fin = await pid('FIN')
-  for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {
   // Masa contoh: anggaran pada kebanyakan kerja, dan rekod dua minggu lepas pada hari bekerja.
   const timed = await t.q(`SELECT i.id,i.assignee_id,i.num,s.category FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id WHERE p.modules ? 'time' AND i.assignee_id IS NOT NULL ORDER BY i.id`)
   for (const [k, i] of timed.entries()) {
     if (k % 6 !== 5) await t.q('UPDATE items SET estimate=$2 WHERE id=$1', [i.id, [480, 960, 240, 360, 720][k % 5]])
     if (i.category !== 'todo') for (let n = 0; n < 14; n++) { const day = addDays(d, -n), w = new Date(day).getUTCDay(); if (w && w < 6 && (n + k) % 3 === 0) await t.q('INSERT INTO worklogs(item_id,user_id,day,mins,note) VALUES($1,$2,$3,$4,$5)', [i.id, i.assignee_id, day, [90, 150, 60, 210, 45][(n + k) % 5], n % 4 ? '' : 'Semak dengan team']) }
   }
+  // Contoh tapisan: satu dikongsi, satu milik Aina.
+  const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0], hr = await pid('HR'), fin = await pid('FIN')
+  for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {
     const [v] = await t.q('INSERT INTO views(org_id,user_id,name,color,query,shared) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [hr.org_id, aina.id, name, color, JSON.stringify(query), shared]); await t.q('INSERT INTO view_pins VALUES($1,$2)', [v.id, aina.id])
   }
   await t.q('DELETE FROM notifications')

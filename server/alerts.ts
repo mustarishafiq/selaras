@@ -24,6 +24,8 @@ export async function runAlerts(db: DB, now = new Date()) {
   // Timer yang terlupa dihentikan.
   await db.q(`INSERT INTO notifications(org_id,user_id,item_id,kind,text,dedupe) SELECT p.org_id,t.user_id,i.id,'timer','Timer masih berjalan lebih 10 jam: '||${label},'timer:'||t.org_id||':'||t.user_id||':'||extract(epoch FROM t.started_at)::bigint
      FROM timers t JOIN items i ON i.id=t.item_id JOIN projects p ON p.id=i.project_id WHERE t.started_at<$1::timestamptz-interval '10 hours' AND ${access('t.user_id')} ON CONFLICT(dedupe) DO NOTHING`, [now.toISOString()])
+  await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,dedupe) SELECT p.org_id,p.lead_id,'sprint','Sprint sudah melepasi tarikh tamat: '||s.name||', '||p.name,'sprint:'||s.id||':'||s.end_date
+     FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.state='active' AND s.end_date<$1::date AND NOT p.archived AND p.modules ? 'sprint' AND p.lead_id IS NOT NULL AND ${access('p.lead_id')} ON CONFLICT(dedupe) DO NOTHING`, [d])
   // Ringkasan harian: perubahan semalam oleh orang lain pada kerja yang diikuti.
   await db.q(
     `INSERT INTO notifications(org_id,user_id,kind,text,dedupe)

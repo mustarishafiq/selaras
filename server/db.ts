@@ -9,6 +9,7 @@ export type DB = {
 }
 
 const SCHEMA = `
+SELECT pg_advisory_xact_lock(7352711);
 CREATE TABLE IF NOT EXISTS orgs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS users(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL UNIQUE, name text NOT NULL, password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lang text;
@@ -69,6 +70,24 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS estimate int;
 CREATE TABLE IF NOT EXISTS worklogs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, day date NOT NULL, mins int NOT NULL CHECK(mins>0), note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS worklogs_item ON worklogs(item_id); CREATE INDEX IF NOT EXISTS worklogs_user ON worklogs(user_id,day);
 CREATE TABLE IF NOT EXISTS timers(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, started_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(org_id,user_id));
+ALTER TABLE sprints ADD COLUMN IF NOT EXISTS started_at timestamptz; ALTER TABLE sprints ADD COLUMN IF NOT EXISTS closed_at timestamptz;
+UPDATE sprints SET started_at=least(now(),coalesce(start_date::timestamptz,now())) WHERE started_at IS NULL AND state<>'planned';
+UPDATE sprints SET closed_at=greatest(started_at+interval '1 second',least(now(),coalesce((end_date+1)::timestamptz,now()))) WHERE closed_at IS NULL AND state='closed';
+CREATE TABLE IF NOT EXISTS sprint_log(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, sprint_id int NOT NULL REFERENCES sprints ON DELETE CASCADE, item_id int NOT NULL, at timestamptz NOT NULL DEFAULT now(), here boolean NOT NULL, done boolean NOT NULL, points double precision, estimate int);
+CREATE INDEX IF NOT EXISTS sprint_log_sprint ON sprint_log(sprint_id,at);
+CREATE OR REPLACE FUNCTION sprint_track() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  IF TG_OP<>'INSERT' THEN IF OLD.sprint_id IS NOT NULL AND (TG_OP='DELETE' OR NEW.sprint_id IS DISTINCT FROM OLD.sprint_id) THEN
+    INSERT INTO sprint_log(sprint_id,item_id,here,done,points,estimate) SELECT s.id,OLD.id,false,OLD.done_at IS NOT NULL,OLD.points,OLD.estimate FROM sprints s WHERE s.id=OLD.sprint_id;
+  END IF; END IF;
+  IF TG_OP<>'DELETE' THEN IF NEW.sprint_id IS NOT NULL THEN
+    IF TG_OP='INSERT' OR (NEW.sprint_id,NEW.points,NEW.estimate,NEW.done_at IS NULL) IS DISTINCT FROM (OLD.sprint_id,OLD.points,OLD.estimate,OLD.done_at IS NULL) THEN
+      INSERT INTO sprint_log(sprint_id,item_id,here,done,points,estimate) VALUES(NEW.sprint_id,NEW.id,true,NEW.done_at IS NOT NULL,NEW.points,NEW.estimate);
+    END IF;
+  END IF; END IF;
+  RETURN NULL; END $$;
+CREATE OR REPLACE TRIGGER items_sprint AFTER INSERT OR UPDATE OF sprint_id,points,estimate,done_at OR DELETE ON items FOR EACH ROW EXECUTE FUNCTION sprint_track();
+WITH x AS (SELECT i.id,i.sprint_id,i.done_at,i.points,i.estimate,s.started_at FROM items i JOIN sprints s ON s.id=i.sprint_id WHERE NOT EXISTS(SELECT 1 FROM sprint_log l WHERE l.sprint_id=i.sprint_id AND l.item_id=i.id))
+  INSERT INTO sprint_log(sprint_id,item_id,at,here,done,points,estimate) SELECT sprint_id,id,least(started_at,now(),done_at-interval '1 second'),true,false,points,estimate FROM x UNION ALL SELECT sprint_id,id,done_at,true,true,points,estimate FROM x WHERE done_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS views(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, name text NOT NULL, color text NOT NULL, query jsonb NOT NULL, shared boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS views_org ON views(org_id);
 CREATE TABLE IF NOT EXISTS view_pins(view_id int NOT NULL REFERENCES views ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(view_id,user_id));

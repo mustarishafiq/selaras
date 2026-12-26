@@ -1,3 +1,4 @@
+import { pace, sprintReport, type Log } from '../shared/sprint.ts'
 import { clock, hours, parseTime, span } from '../shared/time.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,7 +17,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -104,4 +105,14 @@ test('kerja berulang: tarikh harian, mingguan, bulanan dan tahunan', () => {
 test('masa: baca cara orang menulis', () => {
   for (const [t, n] of [['1.5', 90], ['1,5', 90], ['2', 120], ['1:30', 90], ['1j 30m', 90], ['1h30', 90], ['45m', 45], ['90 minit', 90], ['2 hours', 120], ['1 jam 5 minit', 65], ['.25', 15], ['0', 0], ['', null], ['abc', null], ['1:75', null], ['-1', null], ['5 hari', null]] as const) assert.equal(parseTime(t), n, t)
   assert.deepEqual([span(90, 'ms'), span(120, 'en'), span(5, 'ms'), span(0, 'ms'), clock(65), hours(100)], ['1j 30m', '2h', '5m', '0m', '1:05', 1.67])
+})
+test('sprint: burndown, janji, tambah, keluar dan rentak', () => {
+  // Isnin 4 Jan hingga Jumaat 15 Jan 2027, Sabtu dan Ahad rehat.
+  const l = (item_id: number, day: string, o: Partial<Log> = {}): Log => ({ item_id, day, here: true, done: false, points: 2, estimate: null, early: false, ...o }), e = { early: true }
+  const logs = [l(1, '2027-01-03', e), l(2, '2027-01-03', { ...e, points: 5 }), l(3, '2027-01-03', e), l(4, '2027-01-03', { ...e, done: true }), l(5, '2027-01-02', e), l(5, '2027-01-03', { ...e, here: false }), l(1, '2027-01-05', { done: true }), l(6, '2027-01-06', { points: 3 }), l(3, '2027-01-07', { here: false }), l(2, '2027-01-07', { points: 4 })]
+  const r = sprintReport(logs, { start: '2027-01-04', end: '2027-01-15', closed: null }, '2027-01-08', { weekend: [0, 6], holidays: [] }), u = r.units
+  assert.deepEqual(u.points.remain, [9, 9, 7, 10, 7, 7]); assert.deepEqual([u.points.committed, u.points.done, u.points.left, u.points.added, u.points.removed], [9, 2, 7, 3, 2]); assert.deepEqual([u.n.committed, u.n.done, u.n.left], [3, 1, 2])
+  assert.equal(r.days.length, 12); assert.deepEqual([u.points.ideal![0], u.points.ideal![5], u.points.ideal![7], u.points.ideal![12]], [9, 4.5, 4.5, 0]); assert.equal(pace(u.points), 1.6)
+  assert.deepEqual(r.items.map(i => [i.id, i.state, i.added]), [[1, 'done', false], [2, 'left', false], [3, 'removed', false], [6, 'left', true]])
+  const c = sprintReport(logs, { start: '2027-01-04', end: null, closed: '2027-01-06' }, '2027-02-01', { weekend: [], holidays: [] }); assert.deepEqual([c.days.length, c.units.n.ideal, pace(c.units.n)], [3, null, null])
 })
