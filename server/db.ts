@@ -11,6 +11,7 @@ export type DB = {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS orgs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS users(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL UNIQUE, name text NOT NULL, password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE users ADD COLUMN IF NOT EXISTS lang text;
 CREATE TABLE IF NOT EXISTS memberships(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, role text NOT NULL CHECK(role IN('admin','member','viewer')), PRIMARY KEY(org_id,user_id));
 CREATE TABLE IF NOT EXISTS sessions(token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS invites(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, token_hash text NOT NULL UNIQUE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, email text NOT NULL, role text NOT NULL, expires_at timestamptz NOT NULL, used_at timestamptz);

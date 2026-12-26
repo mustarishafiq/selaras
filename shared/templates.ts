@@ -9,7 +9,7 @@ export type Template = {
 export const VIEWS = [
   ['board', 'Papan'], ['list', 'Senarai'], ['calendar', 'Kalendar'], ['timeline', 'Garis masa'], ['sprint', 'Sprint'], ['report', 'Laporan'],
 ] as const
-export const COLORS = ['#1F7A4D', '#4A4EC4', '#D98E04', '#C9502E', '#7A2F68', '#0F7C8C', '#5B6B2F', '#A33B4A']
+export const COLORS = ['#007F6D', '#5347D9', '#B4550A', '#D0401F', '#8436B8', '#0B739C', '#4F7400', '#BE2A5C']
 export const PRIORITIES = ['Rendah', 'Biasa', 'Tinggi', 'Segera'] as const
 export const DEFAULT_ALERTS = { due_soon: true, overdue: true, escalate_days: 2, stale_days: 5 }
 

@@ -33,6 +33,9 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 - `shared/templates.ts` template team, paparan dan alert asal
 - `server/app.ts` API, akses, aliran kerja, kelulusan dan automation
 - `server/alerts.ts` alert berjadual, setiap 10 minit
+- `shared/i18n.ts` terjemahan. BM ialah bahasa sumber; ujian gagal kalau ada teks `T('...')` tanpa terjemahan Inggeris
+- `shared/plan.ts` kiraan auto jadual
+- `web/src/schedule.tsx` penjadual timeline
 - `web/src` antara muka
 - `test` ujian API: `npm test`, atau dengan PostgreSQL kosong: `TEST_DATABASE_URL=... npm test`
 

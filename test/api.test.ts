@@ -99,4 +99,20 @@ test('akses: viewer, admin terakhir, dan ahli dibuang', async () => {
   const p = await mk('umum', 'VWR'); await staff('POST', `/projects/${p.id}/items`, { title: 'x' }, 403)
   await admin('DELETE', `/members/${staffId}`); await staff('GET', '/me', undefined, 401)
 })
+test('jadual pukal: semua atau tiada, satu alert ringkas, ikut akses', async () => {
+  const w = client(), { token } = await admin('POST', '/invites', { email: 'w@x.test', role: 'member' }); await w('POST', `/invites/${token}/accept`, { name: 'Wan', password: 'rahsia123' }); const wid = (await w('GET', '/me')).id
+  const p = await mk('umum', 'BLK'), { ids } = await admin('POST', `/projects/${p.id}/items/bulk`, { items: ['A', 'B', 'C', 'D'].map(title => ({ title, assignee_id: wid, start_date: '2027-01-04', due_date: '2027-01-05' })) })
+  assert.equal(ids.length, 4); assert.deepEqual((await w('GET', '/notifications')).map((n: any) => n.text), ['4 kerja baru ditugaskan kepada anda'])
+  await w('POST', '/schedule', { changes: ids.map((id: number) => ({ id, start_date: '2027-02-01', due_date: '2027-02-02' })) })
+  assert.equal((await admin('GET', `/items/${ids[3]}`)).due_date, '2027-02-02')
+  await admin('POST', '/schedule', { changes: [{ id: ids[0], start_date: '2027-03-01', due_date: '2027-03-02' }, { id: ids[1], start_date: '2027-03-05', due_date: '2027-03-02' }] }, 400)
+  assert.equal((await admin('GET', `/items/${ids[0]}`)).due_date, '2027-02-02')
+  const hid = await mk('umum', 'HID', 'private'), h = await admin('POST', `/projects/${hid.id}/items`, { title: 'H' })
+  await w('POST', '/schedule', { changes: [{ id: h.id, due_date: '2027-03-01' }] }, 404); assert.ok(!(await w('GET', '/schedule')).some((i: any) => i.id === h.id))
+})
+test('bahasa: template Inggeris dan pilihan bahasa disimpan', async () => {
+  const p = await admin('GET', `/projects/${(await admin('POST', '/projects', { name: 'E', key: 'ENG', template: 'finance', visibility: 'org', lang: 'en' })).id}`)
+  assert.equal(p.item_name, 'Claim'); assert.deepEqual(p.statuses.map((s: any) => s.name), ['New claim', 'In review', 'Approved', 'Paid'])
+  await admin('PATCH', '/me', { lang: 'en' }); assert.equal((await admin('GET', '/me')).lang, 'en')
+})
 test.after(() => db.close())

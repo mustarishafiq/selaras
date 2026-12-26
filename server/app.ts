@@ -7,6 +7,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
+import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
 
 export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; org_id: number; org_name: string }
@@ -127,7 +128,7 @@ async function checkValues(db: DB, p: any, vals: Record<string, any>, all: boole
   }
   return out
 }
-async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof itemPatch>) {
+async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof itemPatch>, quiet?: Map<number, any[]>) {
   const { status_id, vals, ...rest } = b
   const set: Record<string, any> = { ...rest }
   if (b.type !== undefined && !p.types.includes(b.type)) fail(400, 'Jenis tidak sah')
@@ -154,12 +155,17 @@ async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof ite
       vals: () => 'kemas kini maklumat', labels: () => 'tukar label', sprint_id: () => b.sprint_id ? 'masukkan ke sprint' : 'pindah ke backlog', points: () => `tetapkan anggaran ${b.points ?? 'kosong'}`, parent_id: () => 'tukar induk',
     }
     for (const k of keys) if (says[k] && (k === 'vals' || k === 'labels' || set[k] !== i[k])) await log(db, i.id, u.id, says[k]())
-    if (who && who.id !== i.assignee_id) { await follow(db, i.id, who.id); await notify(db, u, [who.id], i.id, 'assigned', `Ditugaskan kepada anda: ${i.code} ${b.title ?? i.title}`) }
+    if (who && who.id !== i.assignee_id) { await follow(db, i.id, who.id); const job = { id: i.id, text: `Ditugaskan kepada anda: ${i.code} ${b.title ?? i.title}` }; if (quiet) quiet.set(who.id, [...quiet.get(who.id) ?? [], job]); else await notify(db, u, [who.id], i.id, 'assigned', job.text) }
     if (b.blocked && !i.blocked) await notify(db, u, [p.lead_id], i.id, 'blocked', `Tersekat: ${i.code} ${i.title}`)
   }
   return status_id ? changeStatus(db, u, p, i, status_id) : false
 }
-export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof itemPatch> & { title: string }) {
+// Tindakan pukal: satu alert ringkas setiap orang, bukan satu untuk setiap kerja.
+async function notifyBatch(db: DB, u: User, q: Map<number, any[]>) {
+  for (const [who, jobs] of q) if (jobs.length < 3) for (const j of jobs) await notify(db, u, [who], j.id, 'assigned', j.text)
+    else if (who !== u.id) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text) VALUES($1,$2,'assigned',$3)`, [u.org_id, who, `${jobs.length} kerja baru ditugaskan kepada anda`])
+}
+export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof itemPatch> & { title: string }, quiet?: Map<number, any[]>) {
   const vals = await checkValues(db, p, b.vals ?? {}, true)
   const [s] = await db.q('SELECT id FROM statuses WHERE project_id=$1 ORDER BY position LIMIT 1', [p.id])
   const [{ n }] = await db.q('UPDATE projects SET next_num=next_num+1 WHERE id=$1 RETURNING next_num-1 n', [p.id])
@@ -167,24 +173,25 @@ export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof item
   await follow(db, iid, u.id); await log(db, iid, u.id, 'cipta kerja ini')
   const [i] = await db.q(`${ITEM} WHERE i.id=$1`, [iid])
   const { title: _t, vals: _v, status_id: _s, rank: _r, ...rest } = b
-  await updateItem(db, u, p, i, rest)
+  await updateItem(db, u, p, i, rest, quiet)
   await runRules(db, u, p, iid, 'created', null)
   return iid as number
 }
-export async function createProject(db: DB, u: User, b: { name: string; key: string; template: string; about?: string; visibility?: 'org' | 'private'; lead_id?: number | null }) {
+export async function createProject(db: DB, u: User, b: { name: string; key: string; template: string; about?: string; visibility?: 'org' | 'private'; lead_id?: number | null; lang?: Lang }) {
+  const L = b.lang ?? 'ms'
   const t = TEMPLATES.find(t => t.id === b.template) ?? fail(400, 'Template tidak sah')
   if ((await db.q('SELECT 1 FROM projects WHERE org_id=$1 AND key=$2', [u.org_id, b.key])).length) fail(409, `Kod ${b.key} sudah digunakan`)
   const [p] = await db.q(`INSERT INTO projects(org_id,key,name,about,color,item_name,types,modules,default_view,visibility,intake,alerts,lead_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-    [u.org_id, b.key, b.name, b.about ?? '', t.color, t.itemName, JSON.stringify(t.types), JSON.stringify(t.modules), t.view, b.visibility ?? (t.private ? 'private' : 'org'), !!t.intake, JSON.stringify(DEFAULT_ALERTS), b.lead_id ?? u.id])
+    [u.org_id, b.key, b.name, b.about ?? '', t.color, tpl(L, t.itemName), JSON.stringify([...new Set(t.types.map(x => tpl(L, x)))]), JSON.stringify(t.modules), t.view, b.visibility ?? (t.private ? 'private' : 'org'), !!t.intake, JSON.stringify(DEFAULT_ALERTS), b.lead_id ?? u.id])
   const ids: number[] = []
-  for (const [n, s] of t.statuses.entries()) ids.push((await db.q('INSERT INTO statuses(project_id,name,category,position,needs_approval,block_self) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [p.id, s.name, s.category, n, !!s.approval, !!s.blockSelf]))[0].id)
+  for (const [n, s] of t.statuses.entries()) ids.push((await db.q('INSERT INTO statuses(project_id,name,category,position,needs_approval,block_self) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [p.id, tpl(L, s.name), s.category, n, !!s.approval, !!s.blockSelf]))[0].id)
   for (const [n, s] of t.statuses.entries()) {
     // Status yang boleh memintas kelulusan disekat: hanya status kelulusan boleh ke langkah selepasnya.
     const gate = t.statuses.findIndex(x => x.approval)
     const next = s.next ?? (gate >= 0 && n < gate ? t.statuses.map((_, k) => k).filter(k => k <= gate && k !== n) : null)
     if (next) await db.q('UPDATE statuses SET next_ids=$1 WHERE id=$2', [JSON.stringify(next.map(k => ids[k])), ids[n]])
   }
-  for (const [n, f] of t.fields.entries()) await db.q('INSERT INTO fields(project_id,name,kind,options,required,position) VALUES($1,$2,$3,$4,$5,$6)', [p.id, f.name, f.kind, JSON.stringify(f.options ?? []), !!f.required, n])
+  for (const [n, f] of t.fields.entries()) await db.q('INSERT INTO fields(project_id,name,kind,options,required,position) VALUES($1,$2,$3,$4,$5,$6)', [p.id, tpl(L, f.name), f.kind, JSON.stringify((f.options ?? []).map(x => tpl(L, x))), !!f.required, n])
   return p
 }
 
@@ -252,13 +259,14 @@ export function createApp(db: DB) {
 
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     c.set('user', u); await next()
   })
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
   app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']) })); await db.q('UPDATE users SET lang=$1 WHERE id=$2', [b.lang, c.get('user').id]); return c.json({ ok: true }) })
   app.post('/api/auth/logout', async c => { await db.q('DELETE FROM sessions WHERE token_hash=$1', [sha(getCookie(c, 'sid')!)]); deleteCookie(c, 'sid', { path: '/' }); return c.json({ ok: true }) })
   app.post('/api/auth/switch', async c => {
     const { org_id } = await body(c, z.object({ org_id: id }))
@@ -308,7 +316,7 @@ export function createApp(db: DB) {
   })
   app.post('/api/projects', async c => {
     const u = c.get('user'); if (u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
-    const b = await body(c, z.object({ name, key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,7}$/, 'Kod mesti 2-8 huruf atau nombor, bermula dengan huruf'), template: z.string(), visibility: z.enum(['org', 'private']) }))
+    const b = await body(c, z.object({ name, key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,7}$/, 'Kod mesti 2-8 huruf atau nombor, bermula dengan huruf'), template: z.string(), visibility: z.enum(['org', 'private']), lang: z.enum(['ms', 'en']).optional() }))
     return c.json(await db.tx(t => createProject(t, u, b)))
   })
   app.get('/api/projects/:id', async c => {
@@ -420,6 +428,29 @@ export function createApp(db: DB) {
     const u = c.get('user'), p = await project(db, u, num(c), 'write'), b = await body(c, itemPatch.required({ title: true }))
     if (p.archived) fail(400, 'Project ini sudah diarkibkan')
     return c.json(await item(db, u, await db.tx(t => createItem(t, u, p, b))))
+  })
+  app.post('/api/projects/:id/items/bulk', async c => {
+    const u = c.get('user'), p = await project(db, u, num(c), 'write')
+    const b = await body(c, z.object({ items: z.array(itemPatch.pick({ title: true, assignee_id: true, start_date: true, due_date: true }).required({ title: true })).min(1).max(200) }))
+    if (p.archived) fail(400, 'Project ini sudah diarkibkan')
+    const ids: number[] = []
+    await db.tx(async t => { const q = new Map(); for (const x of b.items) ids.push(await createItem(t, u, p, x, q)); await notifyBatch(t, u, q) })
+    return c.json({ ids })
+  })
+  app.get('/api/schedule', async c => c.json(await db.q(`${ITEM} WHERE i.done_at IS NULL AND NOT p.archived AND ${visible(c.get('user'))} ORDER BY i.rank,i.id LIMIT 2000`)))
+  // Semua tarikh berubah sekali gus, atau tiada langsung.
+  app.post('/api/schedule', async c => {
+    const u = c.get('user'), b = await body(c, z.object({ changes: z.array(itemPatch.pick({ start_date: true, due_date: true, assignee_id: true }).extend({ id })).min(1).max(500) }))
+    await db.tx(async t => {
+      const ps = new Map<number, any>(), q = new Map()
+      for (const { id: iid, ...x } of [...b.changes].sort((m, n) => m.id - n.id)) {
+        await t.q('SELECT 1 FROM items WHERE id=$1 FOR UPDATE', [iid])
+        const i = await item(t, u, iid, true)
+        if (!ps.has(i.project_id)) ps.set(i.project_id, await project(t, u, i.project_id, 'write'))
+        await updateItem(t, u, ps.get(i.project_id), i, x, q)
+      }
+      await notifyBatch(t, u, q)
+    }); return c.json({ ok: true })
   })
   app.get('/api/items/:id', async c => {
     const u = c.get('user'), i = await item(db, u, num(c))
