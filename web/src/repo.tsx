@@ -13,7 +13,7 @@ const HOST: Record<Host, { name: string; color: string; d: string; pr: string }>
 }
 const Logo = ({ k, size = 26 }: { k: Host; size?: number }) => <svg viewBox="0 0 24 24" width={size} height={size} fill={HOST[k].color} aria-hidden="true"><path d={HOST[k].d} /></svg>
 const copy = async (s: string, ok: string) => { try { await navigator.clipboard.writeText(s); toast(ok); return true } catch { toast(T('Tak dapat disalin. Pilih teks dan salin sendiri.'), true); return false } }
-function CopyLine({ label, text }: { label: string; text: string }) {
+export function CopyLine({ label, text }: { label: string; text: string }) {
   const [ok, setOk] = useState(false)
   return <div className="vc-copy"><span>{label}</span><code>{text}</code><button type="button" className="btn ghost" aria-label={T('Salin {0}', label)} onClick={async () => { if (await copy(text, T('{0} disalin', label))) { setOk(true); setTimeout(() => setOk(false), 1600) } }}>{ok ? <Check size={17} /> : <Copy size={17} />}<span>{T('Salin')}</span></button></div>
 }

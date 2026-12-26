@@ -119,6 +119,34 @@ CREATE TABLE IF NOT EXISTS views(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY
 CREATE INDEX IF NOT EXISTS views_org ON views(org_id);
 CREATE TABLE IF NOT EXISTS view_pins(view_id int NOT NULL REFERENCES views ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(view_id,user_id));
 CREATE TABLE IF NOT EXISTS tickets(hash text PRIMARY KEY, kind text NOT NULL, data jsonb NOT NULL, tries int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL);
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS api_who text NOT NULL DEFAULT 'all' CHECK(api_who IN('all','admin','off'));
+CREATE TABLE IF NOT EXISTS api_keys(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, name text NOT NULL, hash text NOT NULL UNIQUE, tail text NOT NULL, can_write boolean NOT NULL, expires_at timestamptz, used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id,org_id);
+CREATE TABLE IF NOT EXISTS webhooks(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, name text NOT NULL, url text NOT NULL, secret text NOT NULL, events jsonb NOT NULL, project_ids jsonb, enabled boolean NOT NULL DEFAULT true, error text, bad_since timestamptz, sent_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS webhooks_org ON webhooks(org_id) WHERE enabled;
+CREATE TABLE IF NOT EXISTS hook_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, project_id int NOT NULL, item_id int NOT NULL, kind text NOT NULL, data jsonb NOT NULL, actor int, at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS hook_sends(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, webhook_id int NOT NULL REFERENCES webhooks ON DELETE CASCADE, event text NOT NULL, code text, body text NOT NULL, state text NOT NULL DEFAULT 'wait' CHECK(state IN('wait','ok','bad')), attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), status int, reply text, ms int, created_at timestamptz NOT NULL DEFAULT now(), tried_at timestamptz);
+CREATE INDEX IF NOT EXISTS hook_sends_hook ON hook_sends(webhook_id,id); CREATE INDEX IF NOT EXISTS hook_sends_wait ON hook_sends(webhook_id,next_at) WHERE state='wait';
+CREATE OR REPLACE FUNCTION hook_track() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE r record; p record; k text; d jsonb; o jsonb; who int; iid int; pid int;
+  skip text[] := ARRAY['id','project_id','num','rank','updated_at','done_at','created_at','reporter_id','repeat_id','import_id']; BEGIN
+  IF current_setting('selaras.quiet',true)='1' THEN RETURN NULL; END IF;
+  IF TG_OP='DELETE' THEN r := OLD; ELSE r := NEW; END IF;
+  IF TG_TABLE_NAME='items' THEN iid := r.id; pid := r.project_id; ELSE iid := r.item_id; SELECT i.project_id INTO pid FROM items i WHERE i.id=iid; END IF;
+  SELECT x.org_id,x.key INTO p FROM projects x WHERE x.id=pid;
+  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM webhooks w WHERE w.org_id=p.org_id AND w.enabled) THEN RETURN NULL; END IF;
+  IF TG_TABLE_NAME='comments' THEN k := 'comment'; d := jsonb_build_object('id',r.id); who := r.user_id;
+  ELSIF TG_TABLE_NAME='approvals' THEN
+    IF TG_OP='INSERT' THEN k := 'asked'; who := r.requested_by; ELSIF r.state IN('approved','rejected') AND OLD.state='pending' THEN k := 'decided'; who := r.decided_by; ELSE RETURN NULL; END IF;
+    d := jsonb_build_object('id',r.id);
+  ELSIF TG_OP='UPDATE' THEN
+    k := 'updated'; o := to_jsonb(OLD)-skip; SELECT jsonb_object_agg(e.key,jsonb_build_array(o->e.key,e.value)) INTO d FROM jsonb_each(to_jsonb(NEW)-skip) e WHERE o->e.key IS DISTINCT FROM e.value;
+    IF d IS NULL THEN RETURN NULL; END IF;
+  ELSE k := CASE WHEN TG_OP='INSERT' THEN 'created' ELSE 'deleted' END; d := jsonb_build_object('code',p.key||'-'||r.num,'title',r.title); who := nullif(current_setting('selaras.user',true),'')::int; END IF;
+  INSERT INTO hook_events(org_id,project_id,item_id,kind,data,actor) VALUES(p.org_id,pid,iid,k,d,who);
+  RETURN NULL; END $$;
+CREATE OR REPLACE TRIGGER items_hook AFTER INSERT OR UPDATE OR DELETE ON items FOR EACH ROW EXECUTE FUNCTION hook_track();
+CREATE OR REPLACE TRIGGER comments_hook AFTER INSERT ON comments FOR EACH ROW EXECUTE FUNCTION hook_track();
+CREATE OR REPLACE TRIGGER approvals_hook AFTER INSERT OR UPDATE OF state ON approvals FOR EACH ROW EXECUTE FUNCTION hook_track();
 `
 const DATE = 1082
 

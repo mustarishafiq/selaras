@@ -28,6 +28,8 @@ export async function runAlerts(db: DB, now = new Date()) {
      FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.state='active' AND s.end_date<$1::date AND NOT p.archived AND p.modules ? 'sprint' AND p.lead_id IS NOT NULL AND ${access('p.lead_id')} ON CONFLICT(dedupe) DO NOTHING`, [d])
   await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) SELECT p.org_id,p.lead_id,'release','Versi sudah melepasi tarikh keluar: '||r.name||', '||p.name,'/p/'||p.id||'/release?versi='||r.id,'late-release:'||r.id||':'||r.due_date
      FROM releases r JOIN projects p ON p.id=r.project_id WHERE r.released_on IS NULL AND r.due_date<$1::date AND NOT p.archived AND p.modules ? 'release' AND p.lead_id IS NOT NULL AND ${access('p.lead_id')} ON CONFLICT(dedupe) DO NOTHING`, [d])
+  await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) SELECT k.org_id,k.user_id,'key','Kunci API akan tamat dalam 7 hari: '||k.name,'/akaun','key:'||k.id FROM api_keys k
+     WHERE k.expires_at BETWEEN $1::timestamptz AND $1::timestamptz+interval '7 days' AND k.created_at<k.expires_at-interval '8 days' ON CONFLICT(dedupe) DO NOTHING`, [now.toISOString()])
   // Ringkasan harian: perubahan semalam oleh orang lain pada kerja yang diikuti.
   await db.q(
     `INSERT INTO notifications(org_id,user_id,kind,text,dedupe)

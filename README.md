@@ -31,6 +31,7 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Log masuk Google. Perlu `APP_URL`; redirect URI ialah `<APP_URL>/api/auth/google/callback` |
 | `SECRET_KEY` | Mengunci token WhatsApp dan Telegram serta password SMTP syarikat dalam database. Guna teks rawak yang panjang dan simpan salinannya: kalau ia hilang atau bertukar, semuanya perlu dimasukkan semula |
 | `ALLOW_PRIVATE_SMTP=1` | Benarkan syarikat guna server SMTP dalam rangkaian dalaman. Jangan hidupkan untuk SaaS |
+| `ALLOW_PRIVATE_WEBHOOKS=1` | Benarkan webhook ke `http://` dan rangkaian dalaman. Jangan hidupkan untuk SaaS |
 | `META_GRAPH_VERSION` | Versi Graph API Meta, asal `v26.0` |
 | `FILES_DIR` | Folder lampiran, asal `.data/files` |
 | `MAX_FILE_MB`, `ORG_STORAGE_GB` | Had setiap fail (25) dan setiap syarikat (5) |
@@ -133,6 +134,18 @@ Untuk semua saluran:
 - `APP_URL` wajib. Tetapkan `SECRET_KEY` supaya token dan password disimpan berkunci; tanpanya ia disimpan sebagai teks biasa dalam database.
 
 Kod: `server/wa.ts`, `server/tg.ts` dan `server/mail.ts` untuk penghantaran dan API, `shared/wa.ts` untuk teks mesej, `web/src/channels.tsx` untuk halaman Tetapan dan kad Alert.
+
+## API dan webhook
+
+Dokumentasi penuh ada dalam aplikasi di `/dokumen-api`, dan format OpenAPI di `/api/v1/openapi.json`. Kedua-duanya dijana daripada `shared/api.ts`.
+
+- **Kunci API** dicipta di **Akaun** dan bertindak sebagai pemiliknya: akses project, aliran kerja dan kelulusan sama seperti dalam aplikasi. Kunci boleh dihadkan kepada baca sahaja dan diberi tarikh tamat. Hanya hash kunci disimpan. Had ialah 120 permintaan seminit bagi setiap kunci.
+- Admin menentukan siapa boleh guna API, dan boleh memadam mana-mana kunci, di **Tetapan > API**.
+- **Webhook** ditambah oleh admin di **Tetapan > Webhook**. Admin memilih peristiwa dan project. Perubahan dicatat oleh trigger dalam database, jadi automation, kerja berulang dan repo turut dihantar. Import dari fail tidak dihantar.
+- Mesej ditandatangani ikut format Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Hantaran yang gagal dicuba lagi 6 kali dalam masa 21 jam. Webhook yang gagal 3 hari berturut-turut dimatikan dan admin diberitahu. Sejarah disimpan 7 hari.
+- Alamat mesti `https://` dan awam. Untuk server dalaman, tetapkan `ALLOW_PRIVATE_WEBHOOKS=1`. Jangan guna tetapan ini kalau syarikat luar turut menggunakan server yang sama.
+
+Kod: `server/api.ts`, `server/webhooks.ts` dan trigger `hook_track` dalam `server/db.ts`.
 
 ## Jejak masa
 

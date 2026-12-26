@@ -9,6 +9,8 @@ import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
 import { mailRoutes, type Mailer } from './mail.ts'
 import { createTg, tgRoutes, type Tg } from './tg.ts'
+import { apiV1, keyRoutes } from './api.ts'
+import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
@@ -228,6 +230,19 @@ export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof item
   await runRules(db, u, p, iid, 'created', null)
   return iid as number
 }
+export async function addComment(t: DB, u: User, i: any, text: string, mentions: number[] = []) {
+  const [{ id: cid }] = await t.q('INSERT INTO comments(item_id,user_id,body) VALUES($1,$2,$3) RETURNING id', [i.id, u.id, text]); await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [i.id]); await log(t, i.id, u.id, 'tulis komen'); await follow(t, i.id, u.id)
+  const ok = (await people(t, await project(t, u, i.project_id))).map(x => x.id).filter(x => mentions.includes(x))
+  for (const m of ok) await follow(t, i.id, m)
+  await notify(t, u, ok, i.id, 'mention', `${u.name} mention anda dalam ${i.code}: ${text.slice(0, 120)}`)
+  if (i.assignee_id && !ok.includes(i.assignee_id)) await notify(t, u, [i.assignee_id], i.id, 'comment', `${u.name} komen pada ${i.code} ${i.title}`)
+  return cid as number
+}
+const dropItem = (db: DB, u: User, iid: number) => db.tx(async t => { await t.q(`SELECT set_config('selaras.user',$1,true)`, [String(u.id)]); await t.q('DELETE FROM items WHERE id=$1', [iid]) })
+// Import dan pembatalannya tidak menghantar webhook untuk setiap baris.
+const quiet = (t: DB) => t.q(`SELECT set_config('selaras.quiet','1',true)`)
+const core = { project, item, people, createItem, updateItem, changeStatus, pushLinked, addComment, dropItem }
+export type Core = typeof core
 export async function createProject(db: DB, u: User, b: { name: string; key: string; template: string; about?: string; visibility?: 'org' | 'private'; lead_id?: number | null; lang?: Lang }) {
   const L = b.lang ?? 'ms'
   const t = TEMPLATES.find(t => t.id === b.template) ?? fail(400, 'Template tidak sah')
@@ -246,9 +261,11 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg } = {}) {
+export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
+  // API awam guna kunci sendiri dan tidak pernah membaca cookie, jadi ia berada di luar semakan CSRF.
+  app.route('/api/v1', apiV1({ db, url, visible, core, itemPatch }))
   app.use('/api/*', csrf())
   app.onError((e, c) => {
     if (e instanceof HTTPException) return c.json({ error: e.message || 'Permintaan ditolak' }, e.status)
@@ -334,7 +351,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     if (!u) fail(401, 'Sila log masuk')
     c.set('user', u); await next()
   })
-  const { fresh } = secured()
+  const { fresh, recent } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
   app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
@@ -395,7 +412,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     await db.tx(async t => {
       const chk = await keepAdmin(t, u.org_id)
       await t.q('DELETE FROM memberships WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await chk()
-      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM timers WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
+      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM timers WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM api_keys WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
       await t.q('DELETE FROM project_members WHERE user_id=$1 AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE items SET assignee_id=NULL WHERE assignee_id=$1 AND done_at IS NULL AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE projects SET lead_id=NULL WHERE lead_id=$1 AND org_id=$2', [uid, u.org_id])
@@ -500,6 +517,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
+  keyRoutes(app, { db, fail, body, num, admin, recent }); hookRoutes(app, { db, hooks, fail, body, num, admin })
   waRoutes(app, waKit); tgRoutes(app, { db, tg, fail, body, limit }); mailRoutes(app, { db, mail, fail, body, limit })
   repoRoutes(app, { db, url, fail, body, num, project, log, move: changeStatus, load: async (t, iid) => (await t.q(`${ITEM} WHERE i.id=$1`, [iid]))[0] })
   releaseRoutes(app, { db, fail, body, num, project, people })
@@ -530,7 +548,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     }))
     if (!boss && (b.fields.length || b.options.length)) fail(403, 'Hanya admin atau ketua project boleh ubah setting')
     return c.json(await db.tx(async t => {
-      const n = b.rows.length, [{ first }] = await t.q('UPDATE projects SET next_num=next_num+$2::int WHERE id=$1 RETURNING next_num-$2::int first', [p.id, n])
+      await quiet(t); const n = b.rows.length, [{ first }] = await t.q('UPDATE projects SET next_num=next_num+$2::int WHERE id=$1 RETURNING next_num-$2::int first', [p.id, n])
       for (const o of b.options) {
         const [f] = await t.q(`SELECT options FROM fields WHERE id=$1 AND project_id=$2 AND kind='select'`, [o.field_id, p.id]); if (!f) fail(400, 'Field tidak sah')
         const all = [...new Set([...f.options, ...o.values])]; if (all.length > 50) fail(400, 'Satu field boleh ada 50 pilihan sahaja'); await t.q('UPDATE fields SET options=$1 WHERE id=$2', [JSON.stringify(all), o.field_id])
@@ -569,7 +587,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const u = c.get('user'), p = await project(db, u, num(c), 'write'), [m] = await db.q(LAST + ' AND m.id=$4 GROUP BY m.id,w.name', [p.id, u.role === 'admin' || p.lead_id === u.id, u.id, num(c, 'iid')])
     if (!m) fail(404, 'Import ini sudah dibatalkan atau melebihi 24 jam'); 
     await db.tx(async t => {
-      await t.q('DELETE FROM items WHERE import_id=$1', [m.id])
+      await quiet(t); await t.q('DELETE FROM items WHERE import_id=$1', [m.id])
       // Field yang dicipta import ini turut dibuang, kecuali kerja lain sudah menggunakannya.
       await t.q(`DELETE FROM fields f USING imports m WHERE m.id=$1 AND f.project_id=m.project_id AND m.fields @> to_jsonb(f.id) AND NOT EXISTS(SELECT 1 FROM items i WHERE i.project_id=f.project_id AND coalesce(i.vals->>f.id::text,'')<>'')`, [m.id])
     }); return c.json({ n: m.n })
@@ -629,7 +647,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     })
     return c.json({ ...await item(db, u, iid), approval_requested: pending, moved })
   })
-  app.delete('/api/items/:id', async c => { const u = c.get('user'), i = await item(db, u, num(c), true); if (i.reporter_id !== u.id) await project(db, u, i.project_id, 'manage'); await db.q('DELETE FROM items WHERE id=$1', [i.id]); return c.json({ ok: true }) })
+  app.delete('/api/items/:id', async c => { const u = c.get('user'), i = await item(db, u, num(c), true); if (i.reporter_id !== u.id) await project(db, u, i.project_id, 'manage'); await dropItem(db, u, i.id); return c.json({ ok: true }) })
   app.post('/api/items/:id/follow', async c => { const u = c.get('user'), i = await item(db, u, num(c)), b = await body(c, z.object({ on: z.boolean() })); if (b.on) await follow(db, i.id, u.id); else await db.q('DELETE FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id]); return c.json({ ok: true }) })
   // Fail ikut akses kerja. Pemohon borang juga boleh tambah fail pada permohonannya yang belum selesai, dan lihat fail miliknya sahaja.
   const OWN = `SELECT i.id,i.done_at,i.project_id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.id=$1 AND p.org_id=$2 AND p.intake AND i.reporter_id=$3`
@@ -666,13 +684,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   })
   app.post('/api/items/:id/comments', async c => {
     const u = c.get('user'), i = await item(db, u, num(c), true), b = await body(c, z.object({ body: z.string().trim().min(1, 'Tulis komen dahulu').max(10000), mentions: z.array(id).max(50).default([]) }))
-    await db.tx(async t => {
-      await t.q('INSERT INTO comments(item_id,user_id,body) VALUES($1,$2,$3)', [i.id, u.id, b.body]); await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [i.id]); await log(t, i.id, u.id, 'tulis komen'); await follow(t, i.id, u.id)
-      const ok = (await people(t, await project(t, u, i.project_id))).map(x => x.id).filter(x => b.mentions.includes(x))
-      for (const m of ok) await follow(t, i.id, m)
-      await notify(t, u, ok, i.id, 'mention', `${u.name} mention anda dalam ${i.code}: ${b.body.slice(0, 120)}`)
-      if (i.assignee_id && !ok.includes(i.assignee_id)) await notify(t, u, [i.assignee_id], i.id, 'comment', `${u.name} komen pada ${i.code} ${i.title}`)
-    }); return c.json({ ok: true })
+    await db.tx(t => addComment(t, u, i, b.body, b.mentions)); return c.json({ ok: true })
   })
   app.post('/api/approvals/:id/decide', async c => {
     const u = c.get('user'), b = await body(c, z.object({ approve: z.boolean(), note: z.string().trim().max(1000).default('') }))

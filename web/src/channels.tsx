@@ -9,10 +9,11 @@ import { act, ago, api, me, qc, toast, useGet } from './lib.ts'
 import { ask, Menu, SheetFoot, type MenuItem } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 import { WaIcon, WaPage } from './wa.tsx'
+import { ApiIcon, HookIcon, HookPage, KeysPage } from './connect.tsx'
 
 export const TgIcon = ({ size = 24 }: { size?: number }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="#1D8FCB" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" /></svg>
 const MailIcon = ({ size = 24 }: { size?: number }) => <MailI size={size} className="ch-mail" aria-hidden />
-const CH = [['whatsapp', 'WhatsApp', WaIcon], ['telegram', 'Telegram', TgIcon], ['email', 'Email', MailIcon]] as const
+const CH = [['whatsapp', 'WhatsApp', WaIcon], ['telegram', 'Telegram', TgIcon], ['email', 'Email', MailIcon], ['webhook', 'Webhook', HookIcon], ['api', 'API', ApiIcon]] as const
 
 // ---- Kepingan yang dikongsi oleh setiap saluran
 export const State = ({ s, title, children }: { s: 'ok' | 'bad' | 'wait'; title: string; children: ReactNode }) => <p className={`wa-st ${s}`} role="status">{s === 'bad' ? <TriangleAlert /> : s === 'ok' ? <CircleCheck /> : <Smartphone />}<span><b>{title}</b>{children}</span></p>
@@ -76,9 +77,9 @@ function MailForm({ now, onClose }: { now: any; onClose: () => void }) {
 export function Company({ ch }: { ch?: string }) {
   const u = me(), { data: s } = useGet(u.role === 'admin' ? '/channels' : null), now = CH.find(x => x[0] === ch)?.[0] ?? 'whatsapp'
   if (u.role !== 'admin') return <Empty title={T('Hanya admin boleh ubah tetapan syarikat.')} />
-  const word: Record<string, string> = { ok: T('Aktif'), bad: T('Terhenti'), wait: T('Belum siap') }
-  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className="ch-tabs" aria-label={T('Saluran alert')}>{CH.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={s?.[k] ?? ''}>{s ? word[s[k]] ?? T('Belum disambung') : '\u00a0'}</small></span></Link>)}</nav>
-    {now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : <WaPage />}</>
+  const word: Record<string, string> = { ok: T('Aktif'), bad: T('Terhenti'), wait: T('Belum siap'), some: T('Ada kunci'), shut: T('Ditutup') }
+  return <><header className="page-head"><h1>{T('Tetapan {0}', u.org_name)}</h1></header><nav className="ch-tabs" aria-label={T('Bahagian tetapan')}>{CH.map(([k, l, I]) => <Link key={k} href={`/syarikat/${k}`} aria-current={now === k ? 'page' : undefined}><I size={26} /><span><b>{l}</b><small className={s?.[k] ?? ''}>{s ? k === 'webhook' && s[k] === 'bad' ? T('Ada masalah') : word[s[k]] ?? (k === 'webhook' || k === 'api' ? T('Belum digunakan') : T('Belum disambung')) : '\u00a0'}</small></span></Link>)}</nav>
+    {now === 'telegram' ? <TgPage /> : now === 'email' ? <MailPage /> : now === 'webhook' ? <HookPage /> : now === 'api' ? <KeysPage /> : <WaPage />}</>
 }
 
 // ---- Halaman Akaun

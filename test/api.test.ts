@@ -7,6 +7,10 @@ import { runRepeats } from '../server/repeats.ts'
 import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
+import { createHooks, post as postOut, type Hooks } from '../server/webhooks.ts'
+import { createHmac } from 'node:crypto'
+import { createServer as web } from 'node:http'
+import { API } from '../shared/api.ts'
 import { store } from '../server/files.ts'
 import { sign } from '../server/hooks.ts'
 import { createServer } from 'node:net'
@@ -14,6 +18,7 @@ import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+let hooks: Hooks, hookSay: (u: string) => number | Error = () => 200; const hookLog: { url: string; h: Record<string, string>; body: any; raw: string }[] = []
 let tg: Tg, tgSay: (m: string, b: any) => Response = () => Response.json({}); const tgLog: { m: string; body: any }[] = []
 let dialed: any[] = [], dialFail: any = null
 let wa: Wa, waSay: (u: string) => Response = () => Response.json({}); const waLog: { url: string; body: any; auth?: string }[] = []
@@ -31,7 +36,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); app = createApp(db, { mail, files, wa, tg })
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/', async c => ({ verify: async () => { dialed.push(c); if (dialFail) throw dialFail }, send: async m => { if (dialFail) throw dialFail; dialed.push({ ...m, from: c.sender }) } })); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); tg = createTg(db, { url: 'https://kerja.test/', call: async (u, i) => { const m = u.split('/').at(-1)!, body = JSON.parse(String(i.body)); tgLog.push({ m, body }); return tgSay(m, body) } }); hooks = createHooks(db, { url: 'https://kerja.test/', call: async (url, h, body) => { hookLog.push({ url, h, body: JSON.parse(body), raw: body }); const r = hookSay(url); if (r instanceof Error) throw r; return { status: r, reply: 'jawab ' + r } } }); app = createApp(db, { mail, files, wa, tg, hooks, url: 'https://kerja.test/' })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -523,4 +528,87 @@ test('repo: GitHub, GitLab dan Bitbucket menggerakkan kerja', async () => {
   const q = await mk('it', 'LAIN'), z = await admin('POST', `/projects/${q.id}/items`, { title: 'Z' }); await hub(pr({ number: 30, title: 'LAIN-1 XGIT-1', head: { ref: 'x' } })); assert.equal((await get(z)).dev.length, 0)
   await admin('DELETE', `/projects/${q.id}/repos/${gh.id}`, undefined, 404); const n = await admin('POST', `${at}/${gh.id}/secret`); await hub({ repository }, 'ping', 401); await hub({ repository }, 'ping', 200, n.secret)
   await admin('DELETE', `${at}/${gh.id}`); assert.equal((await get(a)).dev.length, 0); await hub({ repository }, 'ping', 404, n.secret)
+})
+
+const newbie = async (email: string) => { const c = client(), { token } = await admin('POST', '/invites', { email, role: 'member' }); await c('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' }); return [c, (await c('GET', '/me')).id] as const }
+const caller = (key: string) => async (method: string, path: string, body?: unknown, want = 200) => {
+  const r = await app.request('/api/v1' + path, { method, headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }), j: any = await r.json(); assert.equal(r.status, want, `${method} ${path}: ${JSON.stringify(j)}`); return j
+}
+test('API: kunci, akses, nama kepada id, kelulusan dan halaman', async () => {
+  const [staff, staffId] = await newbie('api1@x.test'); await db.q('UPDATE sessions SET created_at=now()')
+  const p = await admin('POST', '/projects', { name: 'API', key: 'API', template: 'it', visibility: 'org' }), sec = await admin('POST', '/projects', { name: 'Rahsia', key: 'APIX', template: 'it', visibility: 'private' }), full = await admin('GET', `/projects/${p.id}`)
+  await staff('POST', '/keys', { name: ' ', can_write: true, days: 30 }, 400); const mk = await staff('POST', '/keys', { name: 'Skrip', can_write: true, days: 30 }), ro = await staff('POST', '/keys', { name: 'Baca', can_write: false, days: null }), adm = await admin('POST', '/keys', { name: 'Admin', can_write: true, days: null })
+  const k = caller(mk.key), r = caller(ro.key), a = caller(adm.key); assert.match(mk.key, /^sel_[\w-]{40}$/)
+  assert.ok(!JSON.stringify(await db.q('SELECT * FROM api_keys')).includes(mk.key)); assert.ok(!JSON.stringify(await staff('GET', '/keys')).includes(mk.key))
+  await caller('sel_salah')('GET', '/me', undefined, 401); assert.equal((await app.request('/api/v1/me')).status, 401); assert.equal((await app.request('/api/me', { headers: { authorization: 'Bearer ' + mk.key } })).status, 401, 'kunci tidak boleh masuk ke API dalaman')
+  assert.equal((await k('GET', '/me')).access, 'write'); assert.equal((await r('GET', '/me')).access, 'read')
+  const i = await k('POST', '/items', { project: 'api', title: 'Dari luar', assignee: 'A@x.test', priority: 'high', status: full.statuses[1].name.toUpperCase(), due_date: '2027-03-01', estimate_minutes: 90, labels: ['x'] }, 201)
+  assert.deepEqual([i.code, i.assignee.id, i.priority, i.status.id, i.due_date, i.estimate_minutes, i.reporter.id], ['API-1', adminId, 'high', full.statuses[1].id, '2027-03-01', 90, staffId]); assert.equal(i.url, `https://kerja.test/p/${p.id}?kerja=${i.id}`)
+  await r('POST', '/items', { project: 'API', title: 'x' }, 403); await r('DELETE', '/items/API-1', undefined, 403)
+  for (const [b, m] of [[{ titel: 'x' }, /titel/], [{ status: 'Tiada' }, /Tiada.*Options/], [{ priority: 'paling' }, /priority/], [{ due_date: '1/2/2027' }, /due_date/], [{ assignee: 'c@x.test' }, /access/], [{ fields: { Entah: 1 } }, /Entah/], [{ title: '' }, /./], [{ start_date: '2027-04-01' }, /./]] as [any, RegExp][]) assert.match((await k('PATCH', '/items/api-1', b, 400)).error, m)
+  assert.equal((await k('PATCH', '/items/API-1', { assignee: null, blocked: 'tunggu' })).assignee, null)
+  // Project private kekal tersembunyi, dan setiap syarikat terasing.
+  await a('POST', '/items', { project: 'APIX', title: 'sulit' }, 201); for (const x of ['/items/APIX-1', '/projects/APIX', '/items?project=APIX', '/items/APIX-1/comments']) await k('GET', x, undefined, 404); await k('POST', '/items', { project: 'APIX', title: 'x' }, 404); assert.ok(!(await k('GET', '/items?limit=200')).data.some((x: any) => x.project.key === 'APIX'))
+  assert.ok(!(await k('GET', '/projects')).data.some((x: any) => x.key === 'APIX')); const lu = await outsider('POST', '/keys', { name: 'L', can_write: true, days: null }); await caller(lu.key)('GET', '/items/API-1', undefined, 404); await outsider('DELETE', `/keys/${mk.id}`, undefined, 404)
+  // Kelulusan tidak boleh dipintas melalui API.
+  const last = full.statuses.at(-1); await admin('PATCH', `/projects/${p.id}/statuses/${last.id}`, { needs_approval: true }); const w = await k('PATCH', '/items/API-1', { status: last.id }); assert.equal(w.approval_pending, true); assert.notEqual(w.status.id, last.id)
+  const n = await k('POST', '/items', { project: 'API', title: 'Terus siap', status: last.name }, 201); assert.equal(n.approval_pending, true)
+  const c = await k('POST', '/items/API-1/comments', { text: 'hai' }, 201); assert.equal(c.author.id, staffId); assert.equal((await r('GET', '/items/API-1/comments')).data.length, 1)
+  for (let x = 0; x < 3; x++) await k('POST', '/items', { project: 'API', title: 'Hal ' + x }, 201)
+  const one = await k('GET', '/items?project=API&limit=2'), two = await k('GET', `/items?project=API&limit=2&after=${one.next}`), three = await k('GET', `/items?project=API&limit=2&after=${two.next}`); assert.deepEqual([one, two, three].map(x => x.data.length), [2, 2, 1]); assert.equal(three.next, null)
+  assert.equal((await k('GET', '/items?project=API&q=hal%201')).data.length, 1); assert.equal((await k('GET', '/items?project=API&due_before=2027-03-01')).data.length, 1); await k('GET', '/items?limit=500', undefined, 400); await k('GET', '/items?entah=1', undefined, 400)
+  await a('DELETE', '/items/API-2'); await k('DELETE', '/items/API-3'); await k('GET', '/items/API-3', undefined, 404)
+  // Setiap laluan dalam dokumentasi wujud, dan bentuk jawapannya sama.
+  const doc = await (await app.request('/api/v1/openapi.json')).json() as any; assert.equal(Object.keys(doc.paths).length, new Set(API.map(e => e.path)).size)
+  const live: any = { 'items-get': i, 'projects-get': await k('GET', '/projects/API'), me: await k('GET', '/me'), 'items-list': await k('GET', '/items?limit=1'), 'projects-list': await k('GET', '/projects'), 'members-list': await k('GET', '/members'), 'comments-list': await k('GET', '/items/API-1/comments') }
+  for (const [id, x] of Object.entries(live)) { const e: any = API.find(q => q.id === id)!.back; assert.deepEqual(Object.keys(x as any).sort(), Object.keys(e).sort(), id); if (e.data) assert.deepEqual(Object.keys((x as any).data[0]).sort(), Object.keys(e.data[0]).sort(), id) }
+  // Admin boleh tutup, kunci tamat ditolak, dan ahli yang keluar kehilangan kuncinya.
+  await staff('PUT', '/org/keys', { who: 'all' }, 403); await admin('PUT', '/org/keys', { who: 'admin' }); await k('GET', '/me', undefined, 403); await a('GET', '/me'); await staff('POST', '/keys', { name: 'x', can_write: true, days: 30 }, 403); await admin('PUT', '/org/keys', { who: 'all' })
+  await db.q(`UPDATE api_keys SET expires_at=now()+interval '3 days',created_at=now()-interval '80 days' WHERE id=$1`, [mk.id]); await runAlerts(db); await runAlerts(db); assert.equal((await staff('GET', '/notifications')).filter((x: any) => x.kind === 'key').length, 1)
+  await db.q(`UPDATE api_keys SET expires_at=now()-interval '1 second' WHERE id=$1`, [mk.id]); await k('GET', '/me', undefined, 401)
+  await db.q(`UPDATE sessions SET created_at=now()-interval '1 hour' WHERE user_id=$1`, [staffId]); await staff('POST', '/keys', { name: 'x', can_write: true, days: 30 }, 403); await db.q('UPDATE sessions SET created_at=now() WHERE user_id=$1', [staffId])
+  let hit = 0; for (let x = 0; x < 130; x++) if ((await app.request('/api/v1/me', { headers: { authorization: 'Bearer ' + ro.key } })).status === 429) hit++; assert.ok(hit > 0 && hit < 60)
+  await admin('DELETE', `/keys/${ro.id}`); await r('GET', '/me', undefined, 401); await staff('DELETE', `/keys/${adm.id}`, undefined, 404)
+})
+test('webhook: gabung, tandatangan, tapisan, cuba semula dan berhenti', async () => {
+  const [staff, staffId] = await newbie('api2@x.test')
+  const run = async () => { hookLog.length = 0; await hooks.tick(); return hookLog.map(x => x) }, p = await admin('POST', '/projects', { name: 'HK', key: 'HK', template: 'it', visibility: 'org' }), q = await admin('POST', '/projects', { name: 'HL', key: 'HL', template: 'it', visibility: 'org' }), st = (await admin('GET', `/projects/${p.id}`)).statuses
+  const all = ['item.created', 'item.updated', 'item.status_changed', 'comment.created', 'approval.requested', 'approval.decided', 'item.deleted']
+  await staff('GET', '/webhooks', undefined, 403); await admin('POST', '/webhooks', { name: 'x', url: 'http://a.test', events: all, project_ids: null }, 400); await admin('POST', '/webhooks', { name: 'x', url: 'https://a.test', events: [], project_ids: null }, 400); await outsider('POST', '/webhooks', { name: 'x', url: 'https://a.test', events: all, project_ids: [p.id] }, 400)
+  await admin('POST', `/projects/${p.id}/items`, { title: 'sebelum' }); assert.equal((await db.q('SELECT 1 FROM hook_events')).length, 0, 'tiada webhook, tiada rekod')
+  const h = await admin('POST', '/webhooks', { name: 'Semua', url: 'https://a.test/h', events: all, project_ids: [p.id] }), s = await admin('POST', '/webhooks', { name: 'Status', url: 'https://b.test/h', events: ['item.status_changed'], project_ids: null })
+  await admin('POST', `/projects/${p.id}/rules`, { event: 'created', status_id: null, action: 'priority', value: '3' })
+  const i = await staff('POST', `/projects/${p.id}/items`, { title: 'Satu', assignee_id: adminId, due_date: '2027-05-01' }); let got = await run()
+  assert.equal(got.length, 1, 'cipta, tugaskan dan automation jadi satu mesej'); const m = got[0]; assert.equal(m.body.event, 'item.created'); assert.equal(m.body.item.priority, 'urgent'); assert.equal(m.body.item.assignee.id, adminId); assert.equal(m.body.actor.id, staffId)
+  assert.equal(m.h['webhook-signature'], 'v1,' + createHmac('sha256', Buffer.from(h.secret.slice(6), 'base64')).update(`${m.h['webhook-id']}.${m.h['webhook-timestamp']}.${m.raw}`).digest('base64'))
+  await staff('PATCH', `/items/${i.id}`, { status_id: st[1].id, title: 'Dua' }); got = await run(); assert.deepEqual(got.map(x => [x.url, x.body.event]).sort(), [['https://a.test/h', 'item.status_changed'], ['https://b.test/h', 'item.status_changed']]); assert.deepEqual(got[0].body.changes.title, { from: 'Satu', to: 'Dua' }); assert.equal(got[0].body.changes.status.to.name, st[1].name)
+  await staff('PATCH', `/items/${i.id}`, { rank: 5 }); assert.equal((await run()).length, 0, 'susunan bukan perubahan')
+  await staff('PATCH', `/items/${i.id}`, { assignee_id: null }); got = await run(); assert.deepEqual([got.length, got[0].body.event, got[0].body.changes.assignee.from.id, got[0].body.changes.assignee.to], [1, 'item.updated', adminId, null])
+  await staff('POST', `/items/${i.id}/comments`, { body: 'Hai' }); got = await run(); assert.deepEqual([got.length, got[0].body.event, got[0].body.comment.text, got[0].body.actor.id], [1, 'comment.created', 'Hai', staffId])
+  await admin('POST', `/projects/${q.id}/items`, { title: 'lain' }); assert.equal((await run()).length, 0, 'project lain')
+  await admin('PATCH', `/projects/${p.id}/statuses/${st.at(-1).id}`, { needs_approval: true }); await staff('PATCH', `/items/${i.id}`, { status_id: st.at(-1).id }); got = await run(); assert.deepEqual(got.map(x => x.body.event), ['approval.requested'])
+  const ap = (await admin('GET', `/items/${i.id}`)).approval; await admin('POST', `/approvals/${ap.id}/decide`, { approve: true, note: 'ok' }); got = (await run()).filter(x => x.url.includes('a.test')); assert.deepEqual(got.map(x => x.body.event).sort(), ['approval.decided', 'item.status_changed']); assert.equal(got.find(x => x.body.approval)!.body.approval.state, 'approved')
+  const im = await admin('POST', `/projects/${p.id}/import`, { rows: [{ title: 'r1' }, { title: 'r2' }] }); await admin('DELETE', `/projects/${p.id}/import/${im.id}`); assert.equal((await run()).length, 0, 'import senyap')
+  await admin('DELETE', `/items/${i.id}`); got = await run(); assert.deepEqual([got.length, got[0].body.event, got[0].body.item.code, got[0].body.actor.id], [1, 'item.deleted', i.code, adminId])
+
+  // Gagal: cuba semula dengan isi dan id yang sama, kemudian pulih.
+  hookSay = u => u.includes('a.test') ? 500 : 200; const j = await admin('POST', `/projects/${p.id}/items`, { title: 'Tiga' }); const f1 = await run(); assert.equal(f1.length, 1); assert.equal((await run()).length, 0, 'tunggu dahulu')
+  let w = (await admin('GET', '/webhooks')).find((x: any) => x.id === h.id); assert.equal(w.error, 'Alamat itu menjawab 500'); assert.equal((await admin('GET', '/channels')).webhook, 'bad')
+  hookSay = () => 200; await db.q(`UPDATE hook_sends SET next_at=now() WHERE state='wait'`); const f2 = await run(); assert.equal(f2[0].h['webhook-id'], f1[0].h['webhook-id']); assert.equal(f2[0].raw, f1[0].raw); w = (await admin('GET', '/webhooks')).find((x: any) => x.id === h.id); assert.equal(w.error, null)
+  const l = await admin('GET', `/webhooks/${h.id}/sends`); assert.equal(l[0].state, 'ok'); assert.equal(l[0].attempts, 2); await admin('POST', `/webhooks/${h.id}/sends/${l[0].id}/again`); assert.equal((await run()).length, 1); await outsider('GET', `/webhooks/${h.id}/sends/${l[0].id}`, undefined, 404); await outsider('GET', `/webhooks/${h.id}/secret`, undefined, 404)
+  // 7 kali gagal: berhenti mencuba. Gagal 3 hari: webhook dimatikan dan admin diberitahu.
+  hookSay = () => new Error('ECONNREFUSED'); await admin('PATCH', `/items/${j.id}`, { title: 'Empat' }); for (let x = 0; x < 9; x++) { await db.q(`UPDATE hook_sends SET next_at=now() WHERE state='wait'`); await run() }
+  assert.deepEqual((await admin('GET', `/webhooks/${h.id}/sends`)).slice(0, 1).map((x: any) => [x.state, x.attempts]), [['bad', 7]])
+  await db.q(`UPDATE webhooks SET bad_since=now()-interval '4 days' WHERE id=$1`, [h.id]); await admin('PATCH', `/items/${j.id}`, { title: 'Lima' }); await run(); w = (await admin('GET', '/webhooks')).find((x: any) => x.id === h.id); assert.equal(w.enabled, false); assert.equal((await admin('GET', '/notifications')).filter((x: any) => x.kind === 'hook').length, 1)
+  hookSay = () => 200; await admin('PATCH', `/items/${j.id}`, { title: 'Enam' }); assert.equal((await run()).length, 0); await admin('PATCH', `/webhooks/${h.id}`, { enabled: true }); assert.equal((await admin('POST', `/webhooks/${h.id}/test`)).ok, true)
+  const sec = (await admin('POST', `/webhooks/${h.id}/secret`)).secret; assert.notEqual(sec, h.secret); assert.equal((await admin('GET', `/webhooks/${h.id}/secret`)).secret, sec)
+  for (const x of [h, s]) await admin('DELETE', `/webhooks/${x.id}`)
+})
+test('webhook: sambungan sebenar tidak masuk rangkaian dalaman dan tidak ikut redirect', async () => {
+  const seen: any[] = [], srv = web((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { seen.push([q.url, q.headers.host, b]); r.writeHead(q.url === '/pindah' ? 302 : 200, { location: '/rahsia' }); r.end('x'.repeat(9000)) }) }); await new Promise<void>(k => srv.listen(0, k)); const port = (srv.address() as any).port
+  try {
+    for (const u of [`https://127.0.0.1:${port}/`, `https://localhost:${port}/`, `https://[::1]:${port}/`, 'https://169.254.169.254/', 'https://0x7f000001/', 'https://[::ffff:10.0.0.1]/']) await assert.rejects(postOut(u, {}, '{}'), /rangkaian dalaman/, u); await assert.rejects(postOut(`http://localhost:${port}/`, {}, '{}'), /https/); assert.equal(seen.length, 0)
+    process.env.ALLOW_PRIVATE_WEBHOOKS = '1'; const r = await postOut(`http://localhost:${port}/a`, { 'content-type': 'application/json' }, '{"é":1}'); assert.equal(r.status, 200); assert.equal(r.reply.length, 1000); assert.deepEqual(seen[0], ['/a', `localhost:${port}`, '{"é":1}'])
+    assert.equal((await postOut(`http://localhost:${port}/pindah`, {}, '{}')).status, 302); assert.equal(seen.length, 2)
+  } finally { delete process.env.ALLOW_PRIVATE_WEBHOOKS; srv.close() }
 })

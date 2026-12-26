@@ -11,7 +11,7 @@ import { serverText, translate, type Lang } from '../shared/i18n.ts'
 export type Mail = { to: string; subject: string; text: string; html: string }
 export type Sender = (m: Mail) => Promise<unknown>
 // Alert yang perlu tindakan. Yang lain (komen, siap, ringkasan) hanya dihantar kalau orang itu pilih "semua".
-export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security', 'wa', 'tg', 'mail']
+export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security', 'wa', 'tg', 'mail', 'hook', 'key']
 const WAIT = 3, GAP = 15, OPEN = 7, CLOSE = 22 // minit, minit, jam
 
 // Tiada email atau WhatsApp pada waktu malam.
@@ -133,7 +133,7 @@ type Kit = { db: DB; mail?: Mailer; fail: (s: 400 | 403 | 404, m: string) => nev
 export function mailRoutes(app: Hono<any>, { db, mail, fail, body, limit }: Kit) {
   const admin = (c: any) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
   app.get('/api/channels', async c => {
-    const o = admin(c).org_id, [r] = await db.q(`SELECT (SELECT CASE WHEN error IS NOT NULL THEN 'bad' WHEN mode='text' OR template IS NOT NULL THEN 'ok' ELSE 'wait' END FROM wa_config WHERE org_id=$1) whatsapp,(SELECT CASE WHEN error IS NOT NULL THEN 'bad' ELSE 'ok' END FROM tg_config WHERE org_id=$1) telegram,(SELECT CASE WHEN error IS NOT NULL THEN 'bad' ELSE 'ok' END FROM mail_config WHERE org_id=$1) email`, [o])
+    const o = admin(c).org_id, [r] = await db.q(`SELECT (SELECT CASE WHEN error IS NOT NULL THEN 'bad' WHEN mode='text' OR template IS NOT NULL THEN 'ok' ELSE 'wait' END FROM wa_config WHERE org_id=$1) whatsapp,(SELECT CASE WHEN error IS NOT NULL THEN 'bad' ELSE 'ok' END FROM tg_config WHERE org_id=$1) telegram,(SELECT CASE WHEN error IS NOT NULL THEN 'bad' ELSE 'ok' END FROM mail_config WHERE org_id=$1) email,(SELECT CASE WHEN count(*)=0 THEN NULL WHEN bool_or(error IS NOT NULL) OR NOT bool_or(enabled) THEN 'bad' ELSE 'ok' END FROM webhooks WHERE org_id=$1) webhook,(SELECT CASE WHEN o.api_who='off' THEN 'shut' WHEN EXISTS(SELECT 1 FROM api_keys k WHERE k.org_id=o.id) THEN 'some' END FROM orgs o WHERE o.id=$1) api`, [o])
     return c.json({ ...r, email: r.email ?? (mail?.on ? 'ok' : null) })
   })
   app.get('/api/mail', async c => { const u = admin(c), [x] = await db.q('SELECT host,port,login,sender,sender_name,error,sent_at FROM mail_config WHERE org_id=$1', [u.org_id]); return c.json({ server: !!mail?.on, url: !!mail?.url, conf: x ?? null }) })

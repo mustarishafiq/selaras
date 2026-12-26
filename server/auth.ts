@@ -235,6 +235,6 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
       const u = c.get('user'); await fresh(c)
       await db.tx(async t => { await guard(t, u.id); if (!(await t.q('DELETE FROM passkeys WHERE id=$1 AND user_id=$2 RETURNING 1', [c.req.param('id'), u.id])).length) fail(404, 'Tidak dijumpai') }); return c.json({ ok: true })
     })
-    return { fresh }
+    return { fresh, recent }
   }
 }
