@@ -11,7 +11,7 @@ function Pop({ at, onClose, label, className = '', children }: { at: HTMLElement
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const e = ref.current!; e.showPopover()
-    if (innerWidth > 700) { const r = at.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight; e.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`; e.style.top = `${r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, innerHeight - h - 8))}px` }
+    if (innerWidth > 700) { const r = at.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight; e.style.left = `${Math.max(8, r.left + w > innerWidth - 24 ? r.right - w : r.left)}px`; e.style.top = `${r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, innerHeight - h - 8))}px` }
     e.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true })
     const off = (x: Event) => { if (!(x.target instanceof Node && e.contains(x.target))) onClose() }
     addEventListener('resize', onClose); if (innerWidth > 700) addEventListener('scroll', off, true)

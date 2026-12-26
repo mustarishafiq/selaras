@@ -63,6 +63,8 @@ export const Prio = ({ n }: { n: number }) => <span className={`prio p${n}`} tit
 export const Flags = ({ i }: { i: any }) => <>{i.blocked && <span className="flag red" title={i.blocked}><Ban size={13} />{T('Tersekat')}</span>}{i.pending && <span className="flag amber"><Clock3 size={13} />{T('Menunggu kelulusan')}</span>}<Waiting i={i} /></>
 export const Waiting = ({ i }: { i: any }) => i.waiting && i.category !== 'done' ? <span className="flag wait"><Link2 size={13} />{T('Menunggu {0}', i.waiting)}</span> : null
 export const Private = () => <span className="lock" title={T('Project private')}><Lock size={13} /><b className="sr">Private</b></span>
+// Kunci project private melekat pada perkataan terakhir, tidak turun ke baris sendiri.
+export const Named = ({ p }: { p: any }) => { if (p.visibility !== 'private') return p.name; const n = p.name.lastIndexOf(' ') + 1; return <>{p.name.slice(0, n)}<span className="nb">{p.name.slice(n)} <Private /></span></> }
 const HEALTH: Record<string, string> = { green: T('Terkawal'), yellow: T('Perlu perhatian'), red: T('Bermasalah') }
 export const Health = ({ h }: { h: string }) => <span className={`health ${h}`}>{HEALTH[h]}</span>
 

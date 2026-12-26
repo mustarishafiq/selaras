@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as FE, type PointerEvent as PE } from 'react'
-import { ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ListPlus, Wand2, X, CalendarPlus, Link2 } from 'lucide-react'
+import { ArrowUpDown, ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ListPlus, Wand2, X, CalendarPlus, Link2 } from 'lucide-react'
 import { plan, span, type Link, type PlanOptions } from '../../shared/plan.ts'
 import { T } from './i18n.ts'
 import { act, addDays, diff, dow, me, MONTHS, short, toast, useGet } from './lib.ts'
@@ -123,7 +123,7 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
   if (!items.length) return <><Empty title={T('Tiada kerja untuk dijadualkan')}><p>{T('Tambah kerja atau tukar tapisan.')}</p>{write && <button className="btn" onClick={() => setMany(true)}><ListPlus size={18} />{T('Tambah banyak')}</button>}</Empty>{many && <AddMany project={project} onClose={() => setMany(false)} />}</>
   return <div className="sched">
     <div className="sc-bar"><div className="seg-btn" role="group" aria-label={T('Zum')}>{([['day', T('Hari')], ['week', T('Minggu')], ['month', T('Bulan')]] as const).map(([k, l]) => <button key={k} aria-pressed={zoom === k} onClick={() => setZoom(k)}>{l}</button>)}</div><button className="btn ghost" onClick={() => toToday()}>{T('Hari ini')}</button>
-      <label>{T('Susun ikut')} <select value={group} onChange={e => setGroup(e.target.value)}><option value="project">{T('Project')}</option><option value="person">{T('Orang')}</option>{project && <option value="status">Status</option>}</select></label>
+      <label className="by" title={T('Susun ikut')}><ArrowUpDown size={17} /><span>{T('Susun ikut')}</span><select value={group} onChange={e => setGroup(e.target.value)}><option value="project">{T('Project')}</option><option value="person">{T('Orang')}</option>{project && <option value="status">Status</option>}</select></label>
       {(none.length > 0 || loose) && <button className="btn ghost loose" aria-pressed={loose} onClick={() => setLoose(!loose)}><CalendarPlus size={17} />{T('{0} belum berjadual', none.length)}</button>}
       {write && <button className="btn" onClick={() => setMany(true)}><ListPlus size={18} />{T('Tambah banyak')}</button>}</div>
     <div className={`sc-box z-${zoom}`} ref={box} onScroll={fit} onFocusCapture={hold} tabIndex={0} aria-label={T('Garis masa')} style={{ '--w': W + 'px', '--n': N } as CSSProperties}>
