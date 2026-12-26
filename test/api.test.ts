@@ -356,3 +356,32 @@ test('tapisan disimpan: kiraan ikut akses, kongsi, sematan dan hak ubah', async 
   const s = await st('POST', '/views', { ...v, name: 'Staff' }); await admin('DELETE', `/views/${s.id}`, undefined, 404); await st('PATCH', `/views/${s.id}`, { shared: true }); await admin('DELETE', `/views/${s.id}`)
   assert.equal((await st('GET', '/views')).quick.mine, (await st('GET', '/search?assignee=me&state=open&semua=1')).length)
 })
+test('jejak masa: rekod, had sehari, helaian, hak dan ringkasan', async () => {
+  const st = client(); await st('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); const sid = (await st('GET', '/me')).id
+  const p = await mk('umum', 'MSA'), q = await mk('finance', 'MSB'), t = today(), mon = addDays(t, -6), a = await admin('POST', `/projects/${p.id}/items`, { title: 'Ukur masa', estimate: 60 }), b = await st('POST', `/projects/${p.id}/items`, { title: 'Kedua', assignee_id: sid }), tut = await admin('POST', `/projects/${q.id}/items`, { title: 'Tiada masa', vals: Object.fromEntries(q.fields.filter((f: any) => f.required).map((f: any) => [f.id, 1])) }), url = `/items/${a.id}/time`
+  await outsider('POST', url, { mins: 5, day: t }, 404); await st('POST', url, { mins: 0, day: t }, 400); await st('POST', url, { mins: 5, day: addDays(t, 1) }, 400); await admin('POST', `/items/${tut.id}/time`, { mins: 5, day: t }, 400)
+  await st('POST', url, { mins: 40, day: t, note: 'Mula' }); await st('POST', url, { mins: 50, day: t, note: 'Sambung' }); await admin('POST', url, { mins: 30, day: t })
+  let i = await st('GET', `/items/${a.id}`); assert.deepEqual([i.estimate, i.spent, i.times.length], [60, 120, 3])
+  await st('POST', `/items/${b.id}/time`, { mins: 1400, day: t }, 400); assert.equal((await st('GET', `/items/${b.id}`)).spent, 0)
+  const mineL = i.times.find((w: any) => w.note === 'Mula'), adm = i.times.find((w: any) => w.user_id !== sid)
+  await st('PATCH', `/time/${adm.id}`, { mins: 1 }, 403); await st('DELETE', `/time/${adm.id}`, undefined, 403); await outsider('DELETE', `/time/${mineL.id}`, undefined, 404); await st('PATCH', `/time/${mineL.id}`, { mins: 1440 }, 400); await st('PATCH', `/time/${mineL.id}`, { mins: 45 })
+  const cell = (item_id: number, mins: number, want = 200, day = t) => st('PUT', '/time/cell', { item_id, day, mins }, want), week = async () => (await st('GET', `/time/week?from=${mon}`)).rows.find((r: any) => r.id === a.id)
+  assert.equal((await week()).days[t], 95); await cell(a.id, 100); assert.equal((await week()).days[t], 100); await cell(a.id, 30); assert.deepEqual([(await week()).days[t], (await week()).notes[t]], [30, 'Mula']); await cell(a.id, 0); assert.equal(await week(), undefined); await cell(a.id, 75)
+  assert.equal((await st('GET', `/time/week?from=${mon}`)).lead, false); await st('GET', `/time/team?from=${mon}`, undefined, 403); await st('GET', '/time/logs', undefined, 403); await admin('GET', '/time/week?from=x', undefined, 400)
+  const team = await admin('GET', `/time/team?from=${mon}`); assert.equal(team.people.find((x: any) => x.id === sid).days[t], 75); assert.equal(team.projects.find((x: any) => x.id === p.id).mins, 105)
+  const r = await st('GET', `/projects/${p.id}/time?from=${mon}`); assert.deepEqual([r.people.map((x: any) => x.mins), r.days, r.items], [[75, 30], [{ day: t, mins: 105 }], [{ id: a.id, mins: 105 }]]); await outsider('GET', `/projects/${p.id}/time`, undefined, 404)
+  assert.equal((await st('GET', `/time/logs?project=${p.id}`)).length, 2); assert.ok((await st('GET', '/time/pick')).some((x: any) => x.id === b.id)); assert.ok(!(await st('GET', '/time/pick?q=Tiada%20masa')).length)
+  await admin('PATCH', `/projects/${p.id}`, { lead_id: sid }); assert.equal((await st('GET', `/time/team?from=${mon}`)).projects.length, 1)
+  await runAlerts(db); await runAlerts(db); assert.equal((await st('GET', '/notifications')).filter((n: any) => n.kind === 'over').length, 1)
+  await admin('PATCH', `/items/${a.id}`, { estimate: null }); assert.equal((await st('GET', `/items/${a.id}`)).estimate, null)
+})
+test('timer: satu setiap orang, tukar kerja merekod masa, timer terlupa', async () => {
+  const st = client(); await st('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); const sid = (await st('GET', '/me')).id
+  const p = await mk('umum', 'TMR'), t = today(), [a, b] = [await st('POST', `/projects/${p.id}/items`, { title: 'Satu' }), await st('POST', `/projects/${p.id}/items`, { title: 'Dua' })], back = (n: number) => db.q(`UPDATE timers SET started_at=now()-make_interval(mins=>$1) WHERE user_id=$2`, [n, sid]), spent = async (i: any) => (await st('GET', `/items/${i.id}`)).spent
+  assert.equal(await st('GET', '/timer'), null); await st('POST', '/timer', { item_id: a.id }); assert.equal((await st('GET', '/timer')).code, 'TMR-1'); await back(25); await st('POST', '/timer', { item_id: a.id }); assert.ok((await st('GET', '/timer')).secs >= 1500)
+  await Promise.all([st('POST', '/timer', { item_id: b.id }), st('POST', '/timer', { item_id: b.id })]); assert.deepEqual([await spent(a), (await st('GET', '/timer')).item_id], [25, b.id])
+  await st('POST', '/timer/stop', { item_id: a.id, mins: 5, day: t }, 409); await st('POST', '/timer/stop', { item_id: b.id, mins: 5, day: t, note: 'Siap' }); await st('POST', '/timer/stop', { item_id: b.id, mins: 5, day: t }, 409); assert.equal(await spent(b), 5)
+  await st('POST', '/timer', { item_id: a.id }); await back(800); await st('POST', '/timer', { item_id: b.id }, 409); await runAlerts(db); await runAlerts(db); assert.equal((await st('GET', '/notifications')).filter((n: any) => n.kind === 'timer').length, 1)
+  await st('DELETE', '/timer'); assert.equal(await st('GET', '/timer'), null); assert.equal(await spent(a), 25)
+  const v = client(); await v('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); await db.q(`UPDATE memberships SET role='viewer' WHERE user_id=$1`, [sid]); await v('POST', '/timer', { item_id: a.id }, 403); await db.q(`UPDATE memberships SET role='member' WHERE user_id=$1`, [sid])
+})

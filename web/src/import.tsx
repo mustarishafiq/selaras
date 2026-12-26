@@ -11,7 +11,7 @@ import { Badge } from './files.tsx'
 import { template } from './export.ts'
 
 const MAX_FILE = 20
-const NAMES: [Target, string][] = [['title', 'Tajuk'], ['description', 'Penerangan'], ['status', 'Status'], ['assignee', 'Penerima tugas'], ['priority', 'Keutamaan'], ['type', 'Jenis'], ['start', 'Tarikh mula'], ['due', 'Tarikh siap'], ['points', 'Point'], ['labels', 'Label'], ['sprint', 'Sprint'], ['blocked', 'Tersekat'], ['code', 'Kod asal'], ['parent', 'Induk'], ['created', 'Tarikh dibuat'], ['done', 'Tarikh disiapkan']]
+const NAMES: [Target, string][] = [['title', 'Tajuk'], ['description', 'Penerangan'], ['status', 'Status'], ['assignee', 'Penerima tugas'], ['priority', 'Keutamaan'], ['type', 'Jenis'], ['start', 'Tarikh mula'], ['due', 'Tarikh siap'], ['points', 'Point'], ['estimate', 'Anggaran (jam)'], ['labels', 'Label'], ['sprint', 'Sprint'], ['blocked', 'Tersekat'], ['code', 'Kod asal'], ['parent', 'Induk'], ['created', 'Tarikh dibuat'], ['done', 'Tarikh disiapkan']]
 const MANY = ['', 'new', 'labels', 'description', 'sprint']
 type Book = { name: string; sheets: SheetData[] }
 // Teks yang disalin dari Excel dipisah dengan tab. Tanpa tab, setiap baris ialah satu kerja kecuali ia jelas CSV.

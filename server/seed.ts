@@ -46,6 +46,12 @@ await db.tx(async t => {
   // Contoh tapisan: satu dikongsi, satu milik Aina.
   const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0], hr = await pid('HR'), fin = await pid('FIN')
   for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {
+  // Masa contoh: anggaran pada kebanyakan kerja, dan rekod dua minggu lepas pada hari bekerja.
+  const timed = await t.q(`SELECT i.id,i.assignee_id,i.num,s.category FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id WHERE p.modules ? 'time' AND i.assignee_id IS NOT NULL ORDER BY i.id`)
+  for (const [k, i] of timed.entries()) {
+    if (k % 6 !== 5) await t.q('UPDATE items SET estimate=$2 WHERE id=$1', [i.id, [480, 960, 240, 360, 720][k % 5]])
+    if (i.category !== 'todo') for (let n = 0; n < 14; n++) { const day = addDays(d, -n), w = new Date(day).getUTCDay(); if (w && w < 6 && (n + k) % 3 === 0) await t.q('INSERT INTO worklogs(item_id,user_id,day,mins,note) VALUES($1,$2,$3,$4,$5)', [i.id, i.assignee_id, day, [90, 150, 60, 210, 45][(n + k) % 5], n % 4 ? '' : 'Semak dengan team']) }
+  }
     const [v] = await t.q('INSERT INTO views(org_id,user_id,name,color,query,shared) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [hr.org_id, aina.id, name, color, JSON.stringify(query), shared]); await t.q('INSERT INTO view_pins VALUES($1,$2)', [v.id, aina.id])
   }
   await t.q('DELETE FROM notifications')

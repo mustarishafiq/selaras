@@ -1,3 +1,4 @@
+import { clock, hours, parseTime, span } from '../shared/time.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -15,7 +16,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -99,4 +100,8 @@ test('kerja berulang: tarikh harian, mingguan, bulanan dan tahunan', () => {
   assert.deepEqual(up({ freq: 'day', start: '2027-02-05', shift: 'skip' }, 3), ['2027-02-05', '2027-02-09', '2027-02-10'])
   assert.deepEqual(up({ freq: 'year', day: 29, start: '2027-02-01' }, 2), ['2027-02-28', '2028-02-29']); assert.equal(nextDate({ ...r, freq: 'week', days: [0], shift: 'skip' }, '2027-01-01', cal), null)
   assert.deepEqual(upcoming({ ...r, day: 6, start: '2027-01-01', shift: 'before' }, '2027-02-05', cal, 1, null, '2027-02-06'), ['2027-03-05']); assert.equal(fillTitle('Closing {bulan} {tahun}', '2027-03-31', 'ms'), 'Closing Mac 2027'); assert.equal(fillTitle('{Month} {x}', '2027-03-31', 'en'), 'March {x}')
+})
+test('masa: baca cara orang menulis', () => {
+  for (const [t, n] of [['1.5', 90], ['1,5', 90], ['2', 120], ['1:30', 90], ['1j 30m', 90], ['1h30', 90], ['45m', 45], ['90 minit', 90], ['2 hours', 120], ['1 jam 5 minit', 65], ['.25', 15], ['0', 0], ['', null], ['abc', null], ['1:75', null], ['-1', null], ['5 hari', null]] as const) assert.equal(parseTime(t), n, t)
+  assert.deepEqual([span(90, 'ms'), span(120, 'en'), span(5, 'ms'), span(0, 'ms'), clock(65), hours(100)], ['1j 30m', '2h', '5m', '0m', '1:05', 1.67])
 })

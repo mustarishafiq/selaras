@@ -48,6 +48,7 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
 - `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
 - `server/views.ts`, `shared/filter.ts` tapisan dan carian
+- `server/time.ts`, `shared/time.ts` jejak masa
 - `server/repeats.ts`, `shared/repeat.ts` kerja berulang
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
 - `shared/holidays.ts` cadangan cuti persekutuan. Tambah senarai tahun baru di sini setiap tahun selepas pengumuman rasmi
@@ -80,6 +81,16 @@ Halaman "Cari kerja" boleh tapis ikut project, orang, tarikh, keadaan dan keutam
 - Kiraan dan senarai sentiasa ikut akses orang yang membuka, termasuk untuk tapisan yang dikongsi.
 - "Saya" dalam tapisan yang dikongsi bermaksud orang yang membukanya.
 - Pencipta dan admin boleh ubah atau padam tapisan yang dikongsi. Had 50 tapisan setiap orang.
+
+## Jejak masa
+
+Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, dengan "Catat masa", atau terus dalam helaian mingguan di halaman "Masa".
+
+- Tulis `1j 30m`, `45m`, `1:30` atau `1.5` (nombor sahaja bermaksud jam).
+- Satu orang ada satu timer. Mula timer pada kerja lain akan merekod timer yang lama dahulu. Timer yang terlupa dihentikan dapat alert selepas 10 jam.
+- Setiap project ada paparan "Masa": anggaran lawan sebenar, masa ikut orang dan tempoh, dan muat turun Excel. Tutup atau buka di setting project.
+- Masa pada kerja boleh dilihat oleh sesiapa yang ada akses kepada kerja itu. Ringkasan team hanya untuk admin (semua project) dan ketua (project yang dia ketuai).
+- Orang hanya boleh ubah rekod sendiri. Admin dan ketua boleh padam. Had 24 jam sehari untuk setiap orang.
 
 ## Import dan export
 

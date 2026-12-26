@@ -10,10 +10,12 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { timeRoutes } from './time.ts'
 import { order, viewRoutes, where } from './views.ts'
 import { clean } from '../shared/filter.ts'
 import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
+import { clock, MAX_ESTIMATE } from '../shared/time.ts'
 import { MAX_IMPORT } from '../shared/import.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
@@ -35,7 +37,7 @@ const date = z.iso.date().nullable()
 const itemPatch = z.object({
   title: z.string().trim().min(1, 'Tajuk wajib diisi').max(300), description: z.string().max(50000), type: z.string().max(80),
   priority: z.number().int().min(0).max(3), assignee_id: id.nullable(), parent_id: id.nullable(), sprint_id: id.nullable(),
-  start_date: date, due_date: date, points: z.number().min(0).max(1000).nullable(), labels: z.array(z.string().trim().min(1).max(40)).max(20),
+  start_date: date, due_date: date, points: z.number().min(0).max(1000).nullable(), estimate: z.number().int().min(1).max(MAX_ESTIMATE, 'Anggaran terlalu besar').nullable(), labels: z.array(z.string().trim().min(1).max(40)).max(20),
   vals: z.record(z.string(), z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])), blocked: z.string().trim().max(300).nullable(),
   rank: z.number(), status_id: id,
 }).partial()
@@ -52,7 +54,7 @@ export const visible = (u: User) => `(p.org_id=${+u.org_id} AND (${u.role === 'a
 export const noticeAccess = (u: User, me: string) => ({ open: `(i.id IS NOT NULL AND ${visible(u)})`, sql: `(n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=${me}))` })
 const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name,
   (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id) kids, (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id AND k.done_at IS NOT NULL) kids_done,
-  (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
+  (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT coalesce(sum(k.mins),0)::int FROM worklogs k WHERE k.item_id=i.id) spent, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
   (SELECT string_agg(p.key||'-'||k.num,', ' ORDER BY k.num) FROM links l JOIN items k ON k.id=l.from_id WHERE l.to_id=i.id AND k.done_at IS NULL) waiting
   FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users r ON r.id=i.reporter_id`
 
@@ -191,7 +193,7 @@ async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof ite
       title: () => 'tukar tajuk', description: () => 'kemas kini penerangan', type: () => `tukar jenis ke ${b.type}`, priority: () => `tukar keutamaan ke ${PRIORITIES[b.priority!]}`,
       assignee_id: () => who ? `tugaskan kepada ${who.name}` : 'buang penerima tugas', due_date: () => b.due_date ? `tetapkan tarikh siap ${b.due_date}` : 'buang tarikh siap',
       start_date: () => b.start_date ? `tetapkan tarikh mula ${b.start_date}` : 'buang tarikh mula', blocked: () => b.blocked ? `tandakan tersekat: ${b.blocked}` : 'tanda tidak lagi tersekat',
-      vals: () => 'kemas kini maklumat', labels: () => 'tukar label', sprint_id: () => b.sprint_id ? 'masukkan ke sprint' : 'pindah ke backlog', points: () => `tetapkan anggaran ${b.points ?? 'kosong'}`, parent_id: () => 'tukar induk',
+      vals: () => 'kemas kini maklumat', labels: () => 'tukar label', sprint_id: () => b.sprint_id ? 'masukkan ke sprint' : 'pindah ke backlog', points: () => `tetapkan anggaran ${b.points ?? 'kosong'}`, estimate: () => b.estimate ? `tetapkan anggaran masa ${clock(b.estimate)}` : 'buang anggaran masa', parent_id: () => 'tukar induk',
     }
     for (const k of keys) if (says[k] && (k === 'vals' || k === 'labels' || set[k] !== i[k])) await log(db, i.id, u.id, says[k]())
     if (who && who.id !== i.assignee_id) { await follow(db, i.id, who.id); const job = { id: i.id, text: `Ditugaskan kepada anda: ${i.code} ${b.title ?? i.title}` }; if (quiet) quiet.set(who.id, [...quiet.get(who.id) ?? [], job]); else await notify(db, u, [who.id], i.id, 'assigned', job.text) }
@@ -387,7 +389,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     await db.tx(async t => {
       const chk = await keepAdmin(t, u.org_id)
       await t.q('DELETE FROM memberships WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await chk()
-      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
+      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM timers WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
       await t.q('DELETE FROM project_members WHERE user_id=$1 AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE items SET assignee_id=NULL WHERE assignee_id=$1 AND done_at IS NULL AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE projects SET lead_id=NULL WHERE lead_id=$1 AND org_id=$2', [uid, u.org_id])
@@ -397,7 +399,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
 
   // Project
   app.get('/api/projects', async c => {
-    const rows = await db.q(`SELECT p.id,p.key,p.name,p.about,p.color,p.visibility,p.item_name,p.archived,l.name lead_name,
+    const rows = await db.q(`SELECT p.id,p.key,p.name,p.about,p.color,p.visibility,p.item_name,p.archived,p.modules,l.name lead_name,
       count(i.id) FILTER(WHERE i.done_at IS NULL)::int open, count(i.id) FILTER(WHERE i.done_at IS NOT NULL)::int done,
       count(i.id) FILTER(WHERE i.done_at IS NULL AND i.due_date<$1::date)::int overdue, count(i.id) FILTER(WHERE i.done_at IS NULL AND i.blocked IS NOT NULL)::int blocked,
       coalesce(max($1::date-i.due_date) FILTER(WHERE i.done_at IS NULL),0)::int worst
@@ -421,7 +423,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const b = await body(c, z.object({
       name, about: z.string().max(300), color: z.enum(COLORS as [string, ...string[]]), item_name: name, types: list, modules: z.array(z.enum(VIEWS.map(v => v[0]) as [string, ...string[]])).min(1, 'Pilih sekurang-kurangnya satu paparan'), default_view: z.string(),
       visibility: z.enum(['org', 'private']), intake: z.boolean(), lead_id: id.nullable(), archived: z.boolean(), member_ids: z.array(id).max(500),
-      alerts: z.object({ due_soon: z.boolean(), overdue: z.boolean(), escalate_days: z.number().int().min(0).max(90), stale_days: z.number().int().min(0).max(90) }),
+      alerts: z.object({ due_soon: z.boolean(), overdue: z.boolean(), escalate_days: z.number().int().min(0).max(90), stale_days: z.number().int().min(0).max(90), over_time: z.boolean().default(true) }),
     }).partial())
     const { member_ids, ...set } = b as any
     const mods = set.modules ?? p.modules
@@ -534,7 +536,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     if (p.archived) fail(400, 'Project ini sudah diarkibkan')
     const day = z.iso.date(), b = await body(c, z.object({
       fields: z.array(z.object({ name, kind: z.enum(['text', 'number', 'date']) })).max(20).default([]), options: z.array(z.object({ field_id: id, values: z.array(z.string().trim().min(1).max(60)).max(50) })).max(50).default([]),
-      rows: z.array(itemPatch.pick({ title: true, description: true, type: true, status_id: true, priority: true, assignee_id: true, start_date: true, due_date: true, points: true, labels: true, blocked: true, sprint_id: true, vals: true }).required({ title: true }).extend({ created: day.optional(), done: day.optional(), parent: z.number().int().min(0).optional() })).min(1, 'Tiada kerja untuk diimport').max(MAX_IMPORT),
+      rows: z.array(itemPatch.pick({ title: true, description: true, type: true, status_id: true, priority: true, assignee_id: true, start_date: true, due_date: true, points: true, estimate: true, labels: true, blocked: true, sprint_id: true, vals: true }).required({ title: true }).extend({ created: day.optional(), done: day.optional(), parent: z.number().int().min(0).optional() })).min(1, 'Tiada kerja untuk diimport').max(MAX_IMPORT),
     }))
     if (!boss && (b.fields.length || b.options.length)) fail(403, 'Hanya admin atau ketua project boleh ubah setting')
     return c.json(await db.tx(async t => {
@@ -555,12 +557,12 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
         if (r.parent !== undefined && (r.parent >= n || r.parent === k || b.rows[r.parent].parent !== undefined)) bad(k, 'Induk tidak sah. Subtask hanya boleh satu aras.')
         const vals: Record<string, any> = {}; for (const [q, v] of Object.entries(r.vals ?? {})) vals[/^n\d+$/.test(q) ? made[+q.slice(1)] ?? bad(k, 'Field tidak sah') : q] = v
         const m = fieldError(fields, vals, !boss); if (m) bad(k, m)
-        return { k, num: first + k, title: r.title, description: r.description ?? '', type: r.type ?? p.types[0], status_id: s.id, priority: r.priority ?? 1, assignee_id: r.assignee_id ?? null, start_date: r.start_date ?? null, due_date: r.due_date ?? null, points: r.points ?? null, labels: [...new Set(r.labels ?? [])], blocked: r.blocked || null, sprint_id: r.sprint_id ?? null, vals: cleanValues(fields, vals), created: r.created ?? null, done: r.done ?? null, is_done: s.category === 'done', parent: r.parent ?? null }
+        return { k, num: first + k, title: r.title, description: r.description ?? '', type: r.type ?? p.types[0], status_id: s.id, priority: r.priority ?? 1, assignee_id: r.assignee_id ?? null, start_date: r.start_date ?? null, due_date: r.due_date ?? null, points: r.points ?? null, estimate: r.estimate ?? null, labels: [...new Set(r.labels ?? [])], blocked: r.blocked || null, sprint_id: r.sprint_id ?? null, vals: cleanValues(fields, vals), created: r.created ?? null, done: r.done ?? null, is_done: s.category === 'done', parent: r.parent ?? null }
       })
       const [{ id: batch }] = await t.q('INSERT INTO imports(project_id,user_id,fields) VALUES($1,$2,$3) RETURNING id', [p.id, u.id, JSON.stringify(made)]), noon = (k: string) => `least(now(),(x.${k}+time '12:00') AT TIME ZONE '${TZ}')`
-      const got = await t.q(`INSERT INTO items(project_id,num,title,description,type,status_id,priority,assignee_id,reporter_id,sprint_id,start_date,due_date,points,labels,vals,blocked,rank,created_at,updated_at,done_at,import_id)
-        SELECT $1::int,x.num,x.title,x.description,x.type,x.status_id,x.priority,x.assignee_id,$2::int,x.sprint_id,x.start_date,x.due_date,x.points,x.labels,x.vals,x.blocked,x.num,coalesce(${noon('created')},now()),now(),CASE WHEN x.is_done THEN coalesce(${noon('done')},now()) END,$3::int
-        FROM jsonb_to_recordset($4::jsonb) x(num int,title text,description text,type text,status_id int,priority int,assignee_id int,sprint_id int,start_date date,due_date date,points float8,labels jsonb,vals jsonb,blocked text,created date,done date,is_done boolean) RETURNING id,num`, [p.id, u.id, batch, JSON.stringify(rows)])
+      const got = await t.q(`INSERT INTO items(project_id,num,title,description,type,status_id,priority,assignee_id,reporter_id,sprint_id,start_date,due_date,points,estimate,labels,vals,blocked,rank,created_at,updated_at,done_at,import_id)
+        SELECT $1::int,x.num,x.title,x.description,x.type,x.status_id,x.priority,x.assignee_id,$2::int,x.sprint_id,x.start_date,x.due_date,x.points,x.estimate,x.labels,x.vals,x.blocked,x.num,coalesce(${noon('created')},now()),now(),CASE WHEN x.is_done THEN coalesce(${noon('done')},now()) END,$3::int
+        FROM jsonb_to_recordset($4::jsonb) x(num int,title text,description text,type text,status_id int,priority int,assignee_id int,sprint_id int,start_date date,due_date date,points float8,estimate int,labels jsonb,vals jsonb,blocked text,created date,done date,is_done boolean) RETURNING id,num`, [p.id, u.id, batch, JSON.stringify(rows)])
       const at = new Map<number, number>(got.map(x => [x.num - first, x.id])), kids = rows.filter(r => r.parent !== null).map(r => ({ id: at.get(r.k), up: at.get(r.parent!) }))
       if (kids.length) await t.q('UPDATE items i SET parent_id=x.up FROM jsonb_to_recordset($1::jsonb) x(id int,up int) WHERE i.id=x.id', [JSON.stringify(kids)])
       await t.q('INSERT INTO followers SELECT id,$2::int FROM items WHERE import_id=$1 UNION SELECT id,assignee_id FROM items WHERE import_id=$1 AND assignee_id IS NOT NULL', [batch, u.id])
@@ -621,6 +623,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     return c.json({ ...i, approval: ap ?? null, before: await db.q(`${ITEM} JOIN links l ON l.from_id=i.id WHERE l.to_id=$1 ORDER BY i.num`, [i.id]), after: await db.q(`${ITEM} JOIN links l ON l.to_id=i.id WHERE l.from_id=$1 ORDER BY i.num`, [i.id]), children: await db.q(`${ITEM} WHERE i.parent_id=$1 ORDER BY i.rank`, [i.id]),
       comments: await db.q('SELECT c.*,u.name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE item_id=$1 ORDER BY c.id', [i.id]),
       activity: await db.q('SELECT a.*,u.name FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE item_id=$1 ORDER BY a.id DESC LIMIT 100', [i.id]),
+      times: await db.q('SELECT w.id,w.user_id,w.day,w.mins,w.note,u.name FROM worklogs w LEFT JOIN users u ON u.id=w.user_id WHERE w.item_id=$1 ORDER BY w.day DESC,w.id DESC', [i.id]),
       files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
       following: (await db.q('SELECT 1 FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id])).length > 0 })
   })
@@ -739,6 +742,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     return c.json(await db.q(`${ITEM} WHERE ${visible(u)} AND ${where(f, u.id, v)} ORDER BY ${order(f)} LIMIT ${c.req.query('semua') === '1' ? 5000 : 100}`, v))
   })
   viewRoutes(app, { db, fail, body, num, visible })
+  timeRoutes(app, { db, fail, body, num, visible, item, project })
   app.get('/api/notifications', async c => {
     const u = c.get('user'), { sql, open } = noticeAccess(u, '$1')
     return c.json(await db.q(`SELECT n.*,${open} openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.org_id=$2 AND ${sql} ORDER BY n.id DESC LIMIT 60`, [u.id, u.org_id]))

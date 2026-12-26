@@ -1,7 +1,8 @@
 // Padankan lajur dan nilai dalam fail orang dengan project Selaras.
 import { serial, type Cell } from './sheet.ts'
+import { MAX_ESTIMATE, parseTime } from './time.ts'
 export const MAX_IMPORT = 2000
-export type Target = '' | 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'type' | 'start' | 'due' | 'points' | 'labels' | 'blocked' | 'code' | 'parent' | 'sprint' | 'created' | 'done' | 'new' | `f${number}`
+export type Target = '' | 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'type' | 'start' | 'due' | 'points' | 'estimate' | 'labels' | 'blocked' | 'code' | 'parent' | 'sprint' | 'created' | 'done' | 'new' | `f${number}`
 export type Order = 'dmy' | 'mdy'
 type P = { types: string[]; statuses: { id: number; name: string; category: string; needs_approval: boolean; next_ids: number[] | null }[]; fields: { id: number; name: string; kind: string; options: string[]; required: boolean }[]; sprints: { id: number; name: string; state: string }[]; can_manage: boolean; modules: string[] }
 type Person = { id: number; name: string; email?: string }
@@ -10,7 +11,7 @@ const WORDS: [Target, string][] = [
   ['title', 'tajuk|title|summary|task name|nama kerja|nama task|nama tugasan|perkara|subject|kerja|task|tasks|tugasan|aktiviti|activity|to do|item|items|butiran kerja'], ['description', 'penerangan|description|keterangan|details|detail|butiran|nota|notes|note|catatan|remark|remarks|perincian'],
   ['status', 'status|state|column|list|keadaan|progress|peringkat|stage|list name'], ['assignee', 'penerima tugas|assignee|assigned to|assign to|owner|pic|person in charge|penanggungjawab|pegawai|staff|assignees|responsible|ditugaskan kepada|orang|assignee name|assignee email'],
   ['priority', 'keutamaan|priority|urgency|prioriti'], ['type', 'jenis|issue type|type|kategori kerja|jenis kerja'], ['start', 'tarikh mula|start date|start|mula|planned start|bermula'],
-  ['due', 'tarikh siap|due date|due|deadline|tarikh akhir|end date|end|target date|tarikh tamat|tarikh target|due on|planned end|tamat'], ['points', 'point|points|story points|story point estimate|custom field story points|estimate|anggaran|mata'],
+  ['due', 'tarikh siap|due date|due|deadline|tarikh akhir|end date|end|target date|tarikh tamat|tarikh target|due on|planned end|tamat'], ['points', 'point|points|story points|story point estimate|custom field story points|estimate|anggaran|mata'], ['estimate', 'anggaran jam|anggaran masa|estimate hours|estimate h|estimated hours|time estimate|jam anggaran'],
   ['labels', 'label|labels|tag|tags'], ['blocked', 'tersekat|blocked|sebab tersekat|blocked reason'], ['code', 'kod|code|issue key|key|id|task id|issue id|no|bil|no rujukan'], ['parent', 'induk|parent|parent key|parent id|parent task|epic link|kerja utama'], ['sprint', 'sprint'],
   ['created', 'dibuat|created|created at|created date|tarikh dibuat|date created|tarikh terima'], ['done', 'disiapkan|resolved|completed at|completed date|completed|tarikh disiapkan|date closed|closed date|resolution date'],
 ]
@@ -67,7 +68,7 @@ export function guessPerson(v: string, people: Person[]): number | null {
 }
 export type Setup = { map: Target[]; order: Record<number, Order>; status: Record<string, number>; person: Record<string, number | null>; skipSame: boolean }
 export type Note = { k: string; n: number; a?: string }
-export type Row = { title: string; line: number; description?: string; type?: string; status_id?: number; priority?: number; assignee_id?: number | null; start_date?: string | null; due_date?: string | null; points?: number; labels?: string[]; blocked?: string; sprint_id?: number; created?: string; done?: string; parent?: number; vals: Record<string, any> }
+export type Row = { title: string; line: number; description?: string; type?: string; status_id?: number; priority?: number; assignee_id?: number | null; start_date?: string | null; due_date?: string | null; points?: number; estimate?: number; labels?: string[]; blocked?: string; sprint_id?: number; created?: string; done?: string; parent?: number; vals: Record<string, any> }
 export function build(head: string[], body: Cell[][], p: P, s: Setup, have: Set<string>, prios: readonly string[], today: string) {
   const notes = new Map<string, Note>(), note = (k: string, a?: string, n = 1) => { const id = k + '|' + (a ?? ''), x = notes.get(id); if (x) x.n += n; else notes.set(id, { k, n, a }) }
   const rows: Row[] = [], ids = new Map<string, number>(), asks: [Row, string][] = [], options = new Map<number, Set<string>>(), type = new Map(p.types.map(t => [norm(t), t])), spr = new Map(p.sprints.filter(x => x.state !== 'closed').map(x => [norm(x.name), x.id])), made = s.map.flatMap((t, c) => t === 'new' ? [c] : [])
@@ -84,6 +85,7 @@ export function build(head: string[], body: Cell[][], p: P, s: Setup, have: Set<
       else if (t === 'priority') { const n = prios.findIndex(x => norm(x) === norm(v)), q = n >= 0 ? n : PRIO.find(([re]) => re.test(norm(v)))?.[1]; if (q === undefined) note('priority', txt); else o.priority = q }
       else if (t === 'type') { const x = type.get(norm(v)); if (x) o.type = x; else note('type', txt) }
       else if (t === 'start') o.start_date = day(); else if (t === 'due') o.due_date = day(); else if (t === 'created') o.created = day(); else if (t === 'done') o.done = day()
+      else if (t === 'estimate') { const n = typeof v === 'number' ? Math.round(v * 60) : parseTime(String(v)); if (n === null || n < 0 || n > MAX_ESTIMATE) note('number', head[c]); else if (n) o.estimate = n }
       else if (t === 'points') { const n = number(v); if (n === null || n < 0 || n > 1000) note('number', head[c]); else o.points = n }
       else if (t === 'labels') o.labels = [...new Set([...o.labels ?? [], ...txt.split(/[,;\n]/).map(x => x.trim().slice(0, 40)).filter(Boolean)])].slice(0, 20)
       else if (t === 'blocked') { if (bool(v) !== false) o.blocked = txt.slice(0, 300) }
