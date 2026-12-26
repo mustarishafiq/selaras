@@ -76,6 +76,15 @@ export function createMail(db: DB, send: Sender | null, base = '') {
       const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
       if (send) await queue(q, render(l, to, { subject: tr('Password Selaras anda telah ditukar'), intro: tr('Password akaun anda baru sahaja ditukar dan semua peranti lain telah dilog keluar.'), foot: tr('Bukan anda yang tukar? Guna Lupa password di halaman log masuk sekarang.'), link: { text: tr('Log masuk'), href: url } }))
     },
+    // PIN dihantar terus dan tidak disimpan dalam barisan email.
+    async pin(to: string, lang: string | null, pin: string) {
+      const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
+      await send!(render(l, to, { subject: tr('{0} ialah PIN Selaras anda', pin), intro: tr('Masukkan PIN {0} untuk log masuk. Ia sah selama 10 minit dan hanya berfungsi pada peranti yang memintanya.', pin), foot: tr('Bukan anda yang minta? Abaikan email ini. Jangan beri PIN ini kepada sesiapa.') }))
+    },
+    async method(q: DB, to: string, lang: string | null, way: string) {
+      const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
+      if (send) await queue(q, render(l, to, { subject: tr('Cara log masuk baru ditambah'), intro: tr('{0} kini boleh digunakan untuk log masuk ke akaun Selaras anda.', way), foot: tr('Bukan anda yang tambah? Buang cara itu di halaman Akaun dan tukar password sekarang.'), link: { text: tr('Buka Akaun'), href: `${url}/akaun` } }))
+    },
     async invite(to: string, lang: string | null, by: string, org: string, token: string) {
       const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
       if (send) await queue(db, render(l, to, { subject: tr('{0} jemput anda ke {1}', by, org), intro: tr('{0} jemput anda sertai {1} di Selaras, tempat team urus kerja bersama.', by, org), button: { text: tr('Sertai {0}', org), href: `${url}/jemputan/${token}` }, foot: tr('Link ini sah 7 hari dan hanya boleh diguna sekali.') }), 72)

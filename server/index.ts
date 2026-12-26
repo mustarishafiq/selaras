@@ -5,9 +5,10 @@ import { createApp } from './app.ts'
 import { runAlerts } from './alerts.ts'
 import { createMail, smtp } from './mail.ts'
 import { store } from './files.ts'
+import { googleEnv } from './auth.ts'
 
 const out = smtp(), db = await openDb(), mail = createMail(db, out?.send ?? null, out?.url), files = store()
-const app = createApp(db, { mail, files })
+const app = createApp(db, { mail, files, google: googleEnv() })
 app.use('*', serveStatic({ root: './web/dist' }))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))
 const alerts = () => runAlerts(db).catch(e => console.error('Alert gagal:', e))

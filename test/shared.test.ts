@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { plan, push } from '../shared/plan.ts'
 import { EN, serverText, SERVER, TPL, translate } from '../shared/i18n.ts'
+import { contrast, palette } from '../web/src/theme.ts'
 import { TEMPLATES, VIEWS, PRIORITIES } from '../shared/templates.ts'
 const same = new Set(['Task', 'Feature', 'Bug', 'Epic', 'Backlog', 'Review', 'Testing', 'Environment', 'Production', 'Staging', 'Development', 'IT & software', 'Marketing', 'Finance', 'HR', 'Support', 'Operations', 'Content', 'Design', 'Event', 'Facebook', 'Instagram', 'TikTok', 'Website', 'Onboarding', 'Ticket', 'Vendor', 'Sprint'])
 test('semua teks antara muka ada terjemahan Inggeris', () => {
@@ -14,8 +15,8 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
-  for (const m of src.matchAll(/fail\(\d+, '([^']+)'/g)) if (!known.includes(m[1])) miss.push(m[1])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
   assert.equal(serverText('en', 'tukar keutamaan ke Segera'), 'changed priority to Urgent')
@@ -47,4 +48,10 @@ test('anjak berantai: ke hadapan sahaja, kekal tempoh, abaikan yang siap', () =>
   assert.deepEqual(push(a, L, [1], cal), [{ id: 2, start_date: '2027-01-15', due_date: '2027-01-18' }, { id: 3, start_date: '2027-01-19', due_date: '2027-01-19' }])
   assert.deepEqual(push([a[0], it(2, null, '2027-02-01', '2027-02-02'), a[2]], L, [1], cal), [])
   assert.deepEqual(push([a[0], { ...a[1], done: true }, a[2]], L, [1], cal), [])
+})
+
+test('warna pilihan sentiasa cukup kontras', () => {
+  const some = ['#ffffff', '#000000', '#ffff00', '#00ff00', '#ff0000', '#0000ff', '#ff69b4', '#808080']
+  for (let k = 0; k < 400; k++) some.push('#' + ((k * 41893) % 0xffffff).toString(16).padStart(6, '0'))
+  for (const c of some) { const p = palette(c); for (const [a, b] of [['#ffffff', p['--pandan']], ['#ffffff', p['--pandan-h']], ['#E6EDF5', p['--pandan']], ['#ffffff', p['--side-bg']], [p['--side-mute'], p['--side-bg']], [p['--deep'], p['--tint2']], ['#12213A', p['--tint3']], ['#54637A', p['--tint1']]]) assert.ok(contrast(a, b) >= 4.5, `${c}: ${a} atas ${b} = ${contrast(a, b).toFixed(2)}`) }
 })

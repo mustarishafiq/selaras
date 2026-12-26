@@ -6,10 +6,12 @@ import { Link, Route, Switch, useLocation, useSearch } from 'wouter'
 import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Search as SearchI, Users, Menu as MenuI, CalendarRange, Palmtree, UserCog, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Building2, Languages } from 'lucide-react'
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
+import { setTheme } from './theme.ts'
+import { Auth, Join } from './auth.tsx'
 import { act, qc, useGet } from './lib.ts'
 import { Asker, Menu, type MenuItem } from './controls.tsx'
 import { Empty, LangPick, Face, Loading, Private, Problem, Sheet, Toasts, Weave } from './ui.tsx'
-import { Auth, Home, NewProject, Notices, Overview, People, Requests, Search } from './pages.tsx'
+import { Home, NewProject, Notices, Overview, People, Requests, Search } from './pages.tsx'
 import { ProjectPage, Projects } from './project.tsx'
 import { HolidayPage } from './holidays.tsx'
 import { Account, Reset } from './account.tsx'
@@ -24,6 +26,7 @@ function App() {
   const { data: u, error } = useGet('/me'), [path] = useLocation()
   if (path.startsWith('/jemputan/')) return <Auth token={path.split('/')[2]} />
   if (path.startsWith('/reset/')) return <Reset token={path.split('/')[2]} />
+  if (path === '/daftar') return <Join />
   if (error?.status === 401) return <Auth />
   if (error) return <Problem e={error} />
   return u ? <Shell u={u} /> : <Loading />
@@ -35,6 +38,8 @@ function Shell({ u }: { u: any }) {
   const open = (id: number) => { sp.set('kerja', String(id)); go(`${path}?${sp}`) }, close = () => { sp.delete('kerja'); go(sp.size ? `${path}?${sp}` : path, { replace: true }) }
   // Bahasa ikut akaun, jadi ia sama pada semua peranti.
   useEffect(() => { if (u.lang) setLang(u.lang); else act('PATCH', '/me', { lang: chosen() ?? lang }) }, [])
+  useEffect(() => setTheme(u.theme), [u.theme])
+  useEffect(() => { const to = sessionStorage.getItem('ke'); sessionStorage.removeItem('ke'); if (to && location.pathname + location.search === '/') go(to, { replace: true }) }, [])
   // Link daripada email mungkin untuk syarikat lain yang juga disertai orang ini.
   const org0 = Number(sp.get('org')) || null, swap = !!org0 && org0 !== u.org_id && u.orgs.some((o: any) => o.id === org0)
   useEffect(() => { if (!org0) return; sp.delete('org'); const to = sp.size ? `${path}?${sp}` : path; if (swap) act('POST', '/auth/switch', { org_id: org0 }).then(() => location.replace(to)); else go(to, { replace: true }) }, [org0])
@@ -43,7 +48,7 @@ function Shell({ u }: { u: any }) {
   if (swap) return <Loading />
   const on = (h: string) => h === '/' ? path === '/' : path.startsWith(h) || (h === '/project' && path.startsWith('/p/')), write = u.role !== 'viewer'
   const bellB = <button className="icon bell" onClick={() => setBell(true)} aria-label={T('Alert, {0} belum dibaca', unread)}><Bell />{unread > 0 && <b>{unread > 9 ? '9+' : unread}</b>}</button>
-  const leave = async () => { await act('POST', '/auth/logout'); location.href = '/' }, swapTo = async (id: number) => { await act('POST', '/auth/switch', { org_id: id }); location.href = '/' }
+  const leave = async () => { await act('POST', '/auth/logout'); setTheme(null); sessionStorage.removeItem('ke'); location.href = '/' }, swapTo = async (id: number) => { await act('POST', '/auth/switch', { org_id: id }); location.href = '/' }
   const orgs: MenuItem[] = u.orgs.map((o: any) => ({ label: o.name, icon: <Building2 />, now: o.id === u.org_id, on: () => { if (o.id !== u.org_id) swapTo(o.id) } }))
   const other = lang === 'ms' ? 'en' : 'ms', acc: MenuItem[] = [{ label: T('Akaun saya'), icon: <UserCog />, href: '/akaun' }, { label: other === 'en' ? 'Switch to English' : 'Tukar ke Bahasa Melayu', icon: <Languages />, on: async () => { await act('PATCH', '/me', { lang: other }); setLang(other) } }, { label: T('Log keluar'), icon: <LogOut />, on: leave }]
   const here = Number(/^\/p\/(\d+)/.exec(path)?.[1]) || null, live = ps.filter((p: any) => !p.archived), list = live.filter((p: any) => p.name.toLowerCase().includes(find.toLowerCase()))
@@ -65,7 +70,7 @@ function Shell({ u }: { u: any }) {
       <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/ahli"><People /></Route>
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></main>
     <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/pantau', '/permohonan', '/ahli', '/cuti', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
-    {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun dan alert email')}</small></span></Link>
+    {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun, warna dan log masuk')}</small></span></Link>
       <nav className="more-grid" aria-label={T('Menu utama')}>{[MAIN[2], MAIN[3], ...ORG].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I />{l}</Link>)}</nav>
       {u.orgs.length > 1 && <label className="row"><span>{T('Syarikat')}</span><select value={u.org_id} onChange={e => swapTo(+e.target.value)}>{u.orgs.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
       <div className="more-end"><LangPick save /><button className="btn ghost" onClick={leave}><LogOut size={17} />{T('Log keluar')}</button></div></div></Sheet>}

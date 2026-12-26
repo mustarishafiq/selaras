@@ -8,6 +8,7 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
+import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
@@ -227,7 +228,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; files?: Store } = {}) {
+export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL }: { mail?: Mailer; files?: Store; google?: Google; url?: string } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   app.use('/api/*', csrf())
@@ -240,23 +241,20 @@ export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; fi
     const now = Date.now(); if (tries.size > 5000) for (const [a, b] of tries) if (now - b.at > 9e5) tries.delete(a)
     const t = tries.get(k); if (!t || now - t.at > 9e5) tries.set(k, { n: 1, at: now }); else if (++t.n > max) fail(429, 'Terlalu banyak cubaan. Cuba semula dalam 15 minit.')
   }
-  const login = async (c: Context, uid: number, org: number) => {
+  const login = async (c: Context, uid: number, org: number, extra: object = {}) => {
     const t = randomBytes(32).toString('base64url')
     await db.q(`INSERT INTO sessions VALUES($1,$2,$3,now()+interval '30 days')`, [sha(t), uid, org])
     setCookie(c, 'sid', t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 2592000, secure: process.env.COOKIE_SECURE === '1' })
-    return c.json({ ok: true })
+    return c.json({ ok: true, ...extra })
   }
+
+  const invite = async (q: DB, token: string) => (await q.q(`SELECT i.*,o.name org_name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha(token)]))[0] ?? fail(404, 'Jemputan ini sudah digunakan atau tamat tempoh')
+  const kit = { db, mail, google, url, fail, body, limit, login, invite, name, email }, secured = authRoutes(app, kit)
 
   app.post('/api/auth/signup', async c => {
     const b = await body(c, z.object({ name, email, password, workspace: name }))
     const h = await hashPassword(b.password)
-    const r = await db.tx(async t => {
-      if ((await t.q('SELECT 1 FROM users WHERE email=$1', [b.email])).length) fail(409, 'Email ini sudah ada akaun. Log masuk dahulu.')
-      const [u] = await t.q('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) RETURNING id', [b.email, b.name, h])
-      const [o] = await t.q('INSERT INTO orgs(name) VALUES($1) RETURNING id', [b.workspace])
-      await t.q(`INSERT INTO memberships VALUES($1,$2,'admin')`, [o.id, u.id])
-      return { u: u.id, o: o.id }
-    })
+    const r = await db.tx(t => makeUser(t, kit, { ...b, hash: h }))
     return login(c, r.u, r.o)
   })
   app.post('/api/auth/login', async c => {
@@ -268,7 +266,6 @@ export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; fi
     tries.delete('login:' + b.email)
     return login(c, u.id, m.org_id)
   })
-  app.get('/api/auth/options', c => c.json({ mail: !!mail?.on }))
   app.post('/api/auth/forgot', async c => {
     const b = await body(c, z.object({ email, lang: z.enum(['ms', 'en']).optional() })); limit('forgot:' + b.email, 3)
     if (!mail?.on) fail(400, 'Email belum disediakan. Minta admin syarikat buat link reset.')
@@ -285,7 +282,9 @@ export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; fi
     const u = await db.tx(async t => {
       const r = await resetRow(t, token)
       if (!(await t.q('DELETE FROM resets WHERE token_hash=$1 RETURNING 1', [sha(token)])).length) fail(404, 'Link ini sudah digunakan atau tamat tempoh. Minta link baru.')
-      await t.q('DELETE FROM resets WHERE user_id=$1', [r.user_id]); await t.q('DELETE FROM sessions WHERE user_id=$1', [r.user_id]); await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, r.user_id])
+      await t.q('DELETE FROM resets WHERE user_id=$1', [r.user_id]); await t.q('DELETE FROM sessions WHERE user_id=$1', [r.user_id])
+      if (r.org_id === null) await proven(t, r.user_id) // link yang sampai melalui email membuktikan pemiliknya
+      await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, r.user_id])
       await mail?.changed(t, r.email, r.lang); return r
     })
     tries.delete('login:' + u.email)
@@ -293,7 +292,6 @@ export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; fi
     if (!m) fail(403, 'Akaun ini tidak lagi dalam mana-mana syarikat')
     return login(c, u.user_id, m.org_id)
   })
-  const invite = async (q: DB, token: string) => (await q.q(`SELECT i.*,o.name org_name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha(token)]))[0] ?? fail(404, 'Jemputan ini sudah digunakan atau tamat tempoh')
   app.get('/api/invites/:token', async c => {
     const i = await invite(db, c.req.param('token'))
     return c.json({ email: i.email, org_name: i.org_name, existing: (await db.q('SELECT 1 FROM users WHERE email=$1', [i.email])).length > 0 })
@@ -303,30 +301,28 @@ export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; fi
     const b = await body(c, z.object({ name: name.optional(), password }))
     const h = await hashPassword(b.password)
     const r = await db.tx(async t => {
-      const i = await invite(t, token)
-      let [u] = await t.q('SELECT * FROM users WHERE email=$1', [i.email])
-      if (u) { if (!await checkPassword(b.password, u.password_hash)) fail(401, 'Password salah') }
-      else [u] = await t.q('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) RETURNING *', [i.email, b.name ?? fail(400, 'Nama wajib diisi'), h])
-      if (!(await t.q('UPDATE invites SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [i.id])).length) fail(409, 'Jemputan sudah digunakan')
-      await t.q('INSERT INTO memberships VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [i.org_id, u.id, i.role])
-      return { u: u.id, o: i.org_id }
+      const i = await invite(t, token), [u] = await t.q('SELECT * FROM users WHERE email=$1', [i.email])
+      if (!u) return makeUser(t, kit, { email: i.email, name: b.name ?? fail(400, 'Nama wajib diisi'), invite: token, hash: h })
+      if (!await checkPassword(b.password, u.password_hash ?? DUMMY)) fail(401, 'Password salah')
+      return { u: u.id as number, o: await settle(t, kit, u.id, u.email, token) }
     })
     return login(c, r.u, r.o)
   })
 
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     c.set('user', u); await next()
   })
+  const { fresh } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
   app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail?.on, max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
-  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), name }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name) WHERE id=$4', [b.lang ?? null, b.mail ?? null, b.name ?? null, c.get('user').id]); return c.json({ ok: true }) })
+  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
-    const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200), password })); limit('pw:' + u.id)
-    const [x] = await db.q('SELECT password_hash FROM users WHERE id=$1', [u.id]); if (!await checkPassword(b.current, x.password_hash)) fail(400, 'Password sekarang salah')
+    const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
+    const [x] = await db.q('SELECT password_hash FROM users WHERE id=$1', [u.id]); if (!x.password_hash) await fresh(c); else if (!await checkPassword(b.current ?? '', x.password_hash)) fail(400, 'Password sekarang salah')
     const h = await hashPassword(b.password)
     await db.tx(async t => { await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, u.id]); await t.q('DELETE FROM resets WHERE user_id=$1', [u.id]); await t.q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [u.id, sha(getCookie(c, 'sid')!)]); await mail?.changed(t, u.email, u.lang ?? null) })
     tries.delete('pw:' + u.id); return c.json({ ok: true })

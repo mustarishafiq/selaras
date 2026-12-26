@@ -50,6 +50,15 @@ CREATE INDEX IF NOT EXISTS files_item ON files(item_id);
 CREATE TABLE IF NOT EXISTS trash(key text PRIMARY KEY);
 CREATE OR REPLACE FUNCTION trash_file() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO trash VALUES(OLD.key) ON CONFLICT DO NOTHING; RETURN NULL; END $$;
 CREATE OR REPLACE TRIGGER files_trash AFTER DELETE ON files FOR EACH ROW EXECUTE FUNCTION trash_file();
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS handle uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+CREATE TABLE IF NOT EXISTS identities(provider text NOT NULL, subject text NOT NULL, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, email text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(provider,subject), UNIQUE(provider,user_id));
+CREATE TABLE IF NOT EXISTS passkeys(id text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, public_key text NOT NULL, counter bigint NOT NULL DEFAULT 0, transports jsonb NOT NULL DEFAULT '[]', name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), used_at timestamptz);
+CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS tickets(hash text PRIMARY KEY, kind text NOT NULL, data jsonb NOT NULL, tries int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL);
 `
 const DATE = 1082
 

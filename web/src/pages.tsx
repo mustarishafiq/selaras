@@ -6,23 +6,12 @@ import { TEMPLATES, PRIORITIES } from '../../shared/templates.ts'
 import { act, addDays, ago, api, DAYS, dow, me, qc, toast, useGet } from './lib.ts'
 import { Empty, LangPick, Face, FieldInput, Loading, Problem, Row, Sheet, Weave } from './ui.tsx'
 import { Health2, Line } from './project.tsx'
-import { AuthLoom, Loom } from './art.tsx'
+import { Loom } from './art.tsx'
 import { ApprovalBox } from './item.tsx'
-import { Forgot } from './account.tsx'
 import { ask, Menu, SheetFoot } from './controls.tsx'
 import { PickFiles, upload } from './files.tsx'
 
-export const AuthFrame = ({ children }: { children: ReactNode }) => <main className="auth"><div className="auth-art" aria-hidden><AuthLoom /></div><div className="auth-form"><div className="auth-top"><div className="brand"><img src="/icon.svg" alt="" width="40" height="40" />Selaras</div><LangPick /></div>{children}</div></main>
 
-export function Auth({ token }: { token?: string }) {
-  const { data: inv, error } = useGet(token ? `/invites/${token}` : null), [mode, setMode] = useState('login'), [f, setF] = useState({ name: '', email: '', password: '', workspace: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [, go] = useLocation()
-  const up = mode === 'signup', bind = (k: keyof typeof f) => ({ value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) })
-  const send = async (e: any) => { e.preventDefault(); setBusy(true); setErr(''); try { await (inv ? api('POST', `/invites/${token}/accept`, { password: f.password, ...(inv.existing ? {} : { name: f.name }) }) : api('POST', `/auth/${mode}`, up ? f : { email: f.email, password: f.password })); qc.clear(); if (token) go('/'); location.reload() } catch (x: any) { setErr(TS(x.message)); setBusy(false) } }
-  if (mode === 'forgot') return <Forgot start={f.email} back={() => setMode('login')} />
-  return <AuthFrame>{error ? <Problem e={error} /> : <form className="stack" onSubmit={send}><h1>{inv ? T('Sertai {0}', inv.org_name) : up ? T('Buka ruang kerja syarikat') : T('Semua team, satu tempat kerja')}</h1>{inv && <p>{inv.email}</p>}
-      {(up || (inv && !inv.existing)) && <Row label={T('Nama anda')}><input required autoComplete="name" {...bind('name')} /></Row>}{up && !inv && <Row label={T('Nama syarikat')}><input required autoComplete="organization" {...bind('workspace')} /></Row>}{!inv && <Row label="Email"><input required type="email" autoComplete="email" {...bind('email')} /></Row>}<Row label="Password" hint={up || (inv && !inv.existing) ? T('Sekurang-kurangnya 8 aksara') : undefined}><input required type="password" minLength={up ? 8 : 1} autoComplete={up || (inv && !inv.existing) ? 'new-password' : 'current-password'} {...bind('password')} /></Row>
-      {err && <p className="err" role="alert">{err}</p>}<button className="btn big" disabled={busy}>{inv ? T('Sertai') : up ? T('Buka akaun') : T('Log masuk')}</button>{!inv && !up && <button type="button" className="link" onClick={() => { setMode('forgot'); setErr('') }}>{T('Lupa password?')}</button>}{!inv && <button type="button" className="link" onClick={() => { setMode(up ? 'login' : 'signup'); setErr('') }}>{up ? T('Sudah ada akaun? Log masuk') : T('Syarikat baru? Buka akaun')}</button>}</form>}</AuthFrame>
-}
 // Tenunan: setiap benang ialah project, setiap simpul ialah kerja yang perlu siap hari itu.
 function Tenun({ rows }: { rows: any[] }) {
   const t = me().today, [, go] = useLocation(), days = Array.from({ length: 14 }, (_, n) => addDays(t, n)), ps = [...new Map(rows.map(r => [r.project_id, r])).values()]

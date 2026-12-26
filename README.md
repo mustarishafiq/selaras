@@ -28,6 +28,7 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 | `PORT` | Asal 8787 |
 | `APP_TZ` | Asal `Asia/Kuala_Lumpur` |
 | `SMTP_URL`, `MAIL_FROM`, `APP_URL` | Email. Ketiga-tiganya perlu diisi bersama |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Log masuk Google. Perlu `APP_URL`; redirect URI ialah `<APP_URL>/api/auth/google/callback` |
 | `FILES_DIR` | Folder lampiran, asal `.data/files` |
 | `MAX_FILE_MB`, `ORG_STORAGE_GB` | Had setiap fail (25) dan setiap syarikat (5) |
 
@@ -39,15 +40,26 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 
 - `shared/templates.ts` template team, paparan dan alert asal
 - `server/app.ts` API, akses, aliran kerja, kelulusan dan automation
+- `server/auth.ts` log masuk Google, passkey dan PIN email
 - `server/alerts.ts` alert berjadual, setiap 10 minit
 - `server/mail.ts` email: reset password, jemputan, dan alert yang digabungkan
 - `server/files.ts` simpanan lampiran
 - `shared/i18n.ts` terjemahan. BM ialah bahasa sumber; ujian gagal kalau ada teks `T('...')` tanpa terjemahan Inggeris
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
 - `shared/holidays.ts` cadangan cuti persekutuan. Tambah senarai tahun baru di sini setiap tahun selepas pengumuman rasmi
+- `web/src/theme.ts` satu warna pilihan pengguna menjadi set warna penuh yang cukup kontras
 - `web/src/schedule.tsx` penjadual timeline
 - `web/src` antara muka
 - `test` ujian API: `npm test`, atau dengan PostgreSQL kosong: `TEST_DATABASE_URL=... npm test`
+
+## Log masuk
+
+- **PIN email** 6 nombor, sah 10 minit, 5 cubaan, sekali guna, dan hanya pada browser yang memintanya. Perlu email.
+- **Google** melalui OpenID Connect. Alamat selain gmail.com dan Google Workspace perlu disambung sendiri di halaman Akaun dahulu.
+- **Passkey** terikat pada domain `APP_URL` dan memerlukan HTTPS (kecuali `localhost`).
+- **Password** masih boleh digunakan.
+- Cara log masuk hanya boleh ditambah atau dibuang dalam 15 minit selepas log masuk.
+- Bila pemilik email mengesahkan email buat kali pertama (PIN, Google atau link reset), password, passkey dan sesi yang dibuat sebelum itu dibuang. Ini menghalang orang lain mendaftar awal dengan email mereka.
 
 ## Akses
 

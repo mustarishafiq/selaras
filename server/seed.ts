@@ -8,7 +8,7 @@ await db.tx(async t => {
   const [o] = await t.q(`INSERT INTO orgs(name) VALUES('Syarikat Contoh') RETURNING id`)
   const us: User[] = []
   for (const [n, e, role] of [['Aina Zulkifli', 'aina', 'admin'], ['Danial Hakim', 'danial', 'member'], ['Mei Ling Tan', 'meiling', 'member'], ['Ravi Kumar', 'ravi', 'member'], ['Sofea Rahman', 'sofea', 'member'], ['Hafiz Osman', 'hafiz', 'viewer']] as const) {
-    const [u] = await t.q('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) RETURNING id', [`${e}@contoh.test`, n, pw])
+    const [u] = await t.q('INSERT INTO users(email,name,password_hash,verified_at) VALUES($1,$2,$3,now()) RETURNING id', [`${e}@contoh.test`, n, pw])
     await t.q('INSERT INTO memberships VALUES($1,$2,$3)', [o.id, u.id, role]); us.push({ id: u.id, name: n, email: '', role, org_id: o.id, org_name: '' })
   }
   const [aina, danial, mei, ravi, sofea] = us

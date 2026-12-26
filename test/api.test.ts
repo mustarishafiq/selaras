@@ -212,3 +212,85 @@ test('penghantaran SMTP sebenar', async () => {
   await createMail(db, o.send, o.url).test('a@x.test', 'ms'); srv.close(); assert.match(got, /RCPT TO:<a@x\.test>/i); assert.match(got, /Subject: Email ujian Selaras/); assert.match(got, /From: Selaras <alert@x\.test>/)
 })
 test.after(() => db.close())
+
+// Log masuk tanpa password
+const jar = (a: () => ReturnType<typeof createApp> = () => app) => {
+  const c = new Map<string, string>()
+  return { c, async go(method: string, path: string, body?: unknown, want = 200) {
+    const r = await a().request('/api' + path, { method, headers: { 'content-type': 'application/json', cookie: [...c].map(x => x.join('=')).join('; '), origin: 'http://localhost' }, body: body ? JSON.stringify(body) : undefined })
+    for (const s of r.headers.getSetCookie()) { const [k, v] = s.split(';')[0].split('='); if (v) c.set(k, v); else c.delete(k) }
+    const j: any = r.status === 302 ? { to: r.headers.get('location') } : await r.json(); assert.equal(r.status, want, `${method} ${path}: ${JSON.stringify(j)}`); return j
+  } }
+}
+const pinOf = (to: string) => /\d{6}/.exec(sent.filter(m => m.to === to).at(-1)!.subject)![0], wrong = (p: string) => String((+p + 1) % 1e6).padStart(6, '0')
+test('PIN email: daftar, masuk, sekali guna, had cubaan dan terikat pada browser', async () => {
+  const a = jar(), e = 'pin@x.test'
+  await a.go('POST', '/auth/pin', { email: e }); const p = pinOf(e)
+  await jar().go('POST', '/auth/pin/verify', { pin: p }, 400)
+  await a.go('POST', '/auth/pin/verify', { pin: wrong(p) }, 400)
+  assert.equal((await a.go('POST', '/auth/pin/verify', { pin: p })).join, true); assert.ok(!a.c.has('sid'))
+  assert.equal((await a.go('GET', '/auth/join')).email, e)
+  await a.go('POST', '/auth/join', { name: 'Pin', workspace: 'Tiga' }); assert.equal((await a.go('GET', '/me')).role, 'admin')
+  await a.go('POST', '/auth/join', { name: 'Pin', workspace: 'Tiga' }, 400)
+  const b = jar(); await b.go('POST', '/auth/pin', { email: e }); const q = pinOf(e)
+  for (let k = 0; k < 5; k++) await b.go('POST', '/auth/pin/verify', { pin: wrong(q) }, 400)
+  await b.go('POST', '/auth/pin/verify', { pin: q }, 400)
+  await b.go('POST', '/auth/pin', { email: e }); await b.go('POST', '/auth/pin/verify', { pin: pinOf(e) }); assert.equal((await b.go('GET', '/me')).email, e)
+  await b.go('POST', '/auth/pin/verify', { pin: pinOf(e) }, 400)
+  // Tiada password: login password ditolak, dan password baru boleh ditetapkan sejurus selepas log masuk.
+  await jar().go('POST', '/auth/login', { email: e, password: '' }, 401)
+  await b.go('POST', '/me/password', { password: 'baharu123' }); await a.go('GET', '/me', undefined, 401)
+  await jar().go('POST', '/auth/login', { email: e, password: 'baharu123' })
+  await db.q(`UPDATE tickets SET expires_at=now()-interval '1 minute'`)
+  assert.ok(!(await db.q('SELECT * FROM tickets')).some((t: any) => JSON.stringify(t).includes(q)))
+})
+test('akaun yang dibuka dengan email orang lain dibersihkan bila pemilik email masuk', async () => {
+  const thief = jar(), e = 'mangsa@x.test'
+  await thief.go('POST', '/auth/signup', { name: 'Penipu', email: e, password: 'rahsia123', workspace: 'Palsu' })
+  const own = jar(); await own.go('POST', '/auth/pin', { email: e }); assert.equal((await own.go('POST', '/auth/pin/verify', { pin: pinOf(e) })).cleared, true)
+  await thief.go('GET', '/me', undefined, 401); await jar().go('POST', '/auth/login', { email: e, password: 'rahsia123' }, 401)
+  await own.go('POST', '/me/password', { password: 'milikku123' })
+  await own.go('POST', '/auth/pin', { email: e }); assert.equal((await own.go('POST', '/auth/pin/verify', { pin: pinOf(e) })).cleared, false)
+  await jar().go('POST', '/auth/login', { email: e, password: 'milikku123' })
+})
+test('Google: daftar, masuk, sambung, dan tuntutan palsu ditolak', async () => {
+  await client()('POST', `/invites/${(await admin('POST', '/invites', { email: 'staf@kerja.test', role: 'member' })).token}/accept`, { name: 'Staf', password: 'rahsia123' })
+  let claims: any = {}, seen: any
+  const g = createApp(db, { mail, files, url: 'https://kerja.test', google: { id: 'klien', secret: 'x', exchange: async f => { seen = Object.fromEntries(f); return { id_token: 'a.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.b' } } } })
+  const start = async (j: ReturnType<typeof jar>, path = '/auth/google', body: object = {}) => new URL((await j.go('POST', path, body)).url).searchParams
+  const good = (u: URLSearchParams, x: object = {}) => { claims = { iss: 'https://accounts.google.com', aud: 'klien', exp: Date.now() / 1000 + 60, nonce: u.get('nonce'), sub: 'g1', email: 'baru@gmail.com', email_verified: true, name: 'Baru', ...x } }
+  const back = async (j: ReturnType<typeof jar>, u: URLSearchParams, state = u.get('state')) => (await j.go('GET', `/auth/google/callback?code=c&state=${state}`, undefined, 302)).to
+  const j = jar(() => g); let u = await start(j)
+  assert.equal(u.get('redirect_uri'), 'https://kerja.test/api/auth/google/callback'); good(u); assert.equal(await back(j, u), '/daftar'); assert.ok(seen.code_verifier.length > 42)
+  assert.equal((await j.go('GET', '/auth/join')).name, 'Baru'); await j.go('POST', '/auth/join', { name: 'Baru', workspace: 'Empat' })
+  const k = jar(() => g); u = await start(k); good(u, { email: 'tukar@gmail.com' }); assert.equal(await back(k, u), '/'); assert.equal((await k.go('GET', '/me')).email, 'baru@gmail.com')
+  for (const bad of [{ aud: 'lain' }, { iss: 'https://jahat.test' }, { exp: 1 }, { nonce: 'x' }]) { const b = jar(() => g); u = await start(b); good(u, bad); assert.equal(await back(b, u), '/?ralat=google_gagal'); assert.ok(!b.c.has('sid')) }
+  { const b = jar(() => g); u = await start(b); good(u); assert.equal(await back(b, u, 'palsu'), '/?ralat=google_gagal'); assert.equal(await back(b, u), '/?ralat=google_gagal') }
+  { const b = jar(() => g); u = await start(b); good(u, { sub: 'g2', email_verified: false }); assert.equal(await back(b, u), '/?ralat=google_email') }
+  // Alamat yang Google tidak kuasai tidak boleh masuk ke akaun sedia ada tanpa disambung sendiri.
+  { const b = jar(() => g); u = await start(b); good(u, { sub: 'g3', email: 'staf@kerja.test' }); assert.equal(await back(b, u), '/?ralat=google_sambung') }
+  const s = jar(() => g); await s.go('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' })
+  u = await start(s, '/me/google'); good(u, { sub: 'g3', email: 'staf@kerja.test' }); assert.equal(await back(s, u), '/akaun?ok=google'); assert.equal((await s.go('GET', '/me/ways')).google, 'staf@kerja.test')
+  { const b = jar(() => g); u = await start(b); good(u, { sub: 'g3', email: 'staf@kerja.test' }); assert.equal(await back(b, u), '/') }
+  await db.q(`UPDATE sessions SET created_at=now()-interval '1 hour'`); assert.equal((await s.go('GET', '/me/ways')).fresh, false)
+  await s.go('DELETE', '/me/google', undefined, 403); await s.go('POST', '/me/passkeys/options', {}, 403)
+  // Jemputan hanya untuk email yang dijemput.
+  const { token } = await admin('POST', '/invites', { email: 'jemput@gmail.com', role: 'member' })
+  { const b = jar(() => g); u = await start(b, '/auth/google', { invite: token }); good(u); assert.equal(await back(b, u), `/jemputan/${token}?ralat=jemputan`) }
+  { const b = jar(() => g); u = await start(b, '/auth/google', { invite: token }); good(u, { sub: 'g4', email: 'jemput@gmail.com' }); assert.equal(await back(b, u), '/daftar'); assert.equal((await b.go('GET', '/auth/join')).org_name, 'Satu'); await b.go('POST', '/auth/join', { name: 'Jemput' }); assert.equal((await b.go('GET', '/me')).role, 'member') }
+  // Tanpa email dan password, Google ialah cara terakhir dan tidak boleh dibuang.
+  const off = createApp(db, { files, url: 'https://kerja.test' }), l = jar(() => g); u = await start(l); good(u); await back(l, u)
+  const o = jar(() => off); o.c.set('sid', l.c.get('sid')!); await o.go('DELETE', '/me/google', undefined, 400); assert.deepEqual(await o.go('GET', '/auth/options'), { mail: false, google: false, passkey: true })
+})
+test('passkey: jawapan tanpa cabaran atau palsu ditolak', async () => {
+  const a = jar(), response = { id: 'x', rawId: 'x', type: 'public-key', response: { clientDataJSON: 'e30', attestationObject: 'e30', authenticatorData: 'e30', signature: 'e30' }, clientExtensionResults: {} }
+  await a.go('POST', '/auth/passkey', { response }, 400); const o = await a.go('POST', '/auth/passkey/options', {}); assert.equal(o.userVerification, 'required'); await a.go('POST', '/auth/passkey', { response }, 401)
+  await a.go('POST', '/auth/passkey/signup/options', { name: 'Z', email: 'a@x.test', workspace: 'Z' }, 409)
+  await a.go('POST', '/auth/passkey/signup/options', { name: 'Z', email: 'z@x.test', workspace: 'Z' }); await a.go('POST', '/auth/passkey/signup', { response }, 400)
+  assert.equal((await db.q(`SELECT 1 FROM users WHERE email='z@x.test'`)).length, 0)
+})
+test('warna disimpan ikut orang', async () => {
+  const staff = client(); await staff('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' })
+  await staff('PATCH', '/me', { theme: '#8B3A9E' }); assert.equal((await staff('GET', '/me')).theme, '#8B3A9E'); assert.equal((await admin('GET', '/me')).theme, null)
+  await staff('PATCH', '/me', { theme: 'red' }, 400); await staff('PATCH', '/me', { lang: 'ms' }); assert.equal((await staff('GET', '/me')).theme, '#8B3A9E'); await staff('PATCH', '/me', { theme: null }); assert.equal((await staff('GET', '/me')).theme, null)
+})
