@@ -1,0 +1,74 @@
+import { mkdirSync } from 'node:fs'
+import pg from 'pg'
+import { PGlite } from '@electric-sql/pglite'
+
+export type DB = {
+  q: <T = any>(sql: string, params?: unknown[]) => Promise<T[]>
+  tx: <T>(fn: (t: DB) => Promise<T>) => Promise<T>
+  close: () => Promise<void>
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS orgs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS users(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL UNIQUE, name text NOT NULL, password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS memberships(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, role text NOT NULL CHECK(role IN('admin','member','viewer')), PRIMARY KEY(org_id,user_id));
+CREATE TABLE IF NOT EXISTS sessions(token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS invites(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, token_hash text NOT NULL UNIQUE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, email text NOT NULL, role text NOT NULL, expires_at timestamptz NOT NULL, used_at timestamptz);
+CREATE TABLE IF NOT EXISTS projects(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, key text NOT NULL, name text NOT NULL, about text NOT NULL DEFAULT '', color text NOT NULL, item_name text NOT NULL, types jsonb NOT NULL, modules jsonb NOT NULL, default_view text NOT NULL, visibility text NOT NULL CHECK(visibility IN('org','private')), intake boolean NOT NULL DEFAULT false, alerts jsonb NOT NULL, lead_id int REFERENCES users ON DELETE SET NULL, next_num int NOT NULL DEFAULT 1, archived boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(org_id,key));
+CREATE TABLE IF NOT EXISTS project_members(project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(project_id,user_id));
+CREATE TABLE IF NOT EXISTS statuses(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL, category text NOT NULL CHECK(category IN('todo','doing','done')), position int NOT NULL, needs_approval boolean NOT NULL DEFAULT false, block_self boolean NOT NULL DEFAULT false, approver_id int REFERENCES users ON DELETE SET NULL, next_ids jsonb);
+CREATE TABLE IF NOT EXISTS fields(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL, kind text NOT NULL, options jsonb NOT NULL DEFAULT '[]', required boolean NOT NULL DEFAULT false, position int NOT NULL);
+CREATE TABLE IF NOT EXISTS sprints(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL, goal text NOT NULL DEFAULT '', start_date date, end_date date, state text NOT NULL DEFAULT 'planned' CHECK(state IN('planned','active','closed')));
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_sprint ON sprints(project_id) WHERE state='active';
+CREATE TABLE IF NOT EXISTS items(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, num int NOT NULL, title text NOT NULL, description text NOT NULL DEFAULT '', type text NOT NULL, status_id int NOT NULL REFERENCES statuses, priority int NOT NULL DEFAULT 1, assignee_id int REFERENCES users ON DELETE SET NULL, reporter_id int REFERENCES users ON DELETE SET NULL, parent_id int REFERENCES items ON DELETE CASCADE, sprint_id int REFERENCES sprints ON DELETE SET NULL, start_date date, due_date date, points double precision, labels jsonb NOT NULL DEFAULT '[]', vals jsonb NOT NULL DEFAULT '{}', blocked text, rank double precision NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz, UNIQUE(project_id,num));
+CREATE INDEX IF NOT EXISTS items_assignee ON items(assignee_id);
+CREATE INDEX IF NOT EXISTS items_due ON items(due_date) WHERE done_at IS NULL;
+CREATE INDEX IF NOT EXISTS items_parent ON items(parent_id);
+CREATE TABLE IF NOT EXISTS followers(item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(item_id,user_id));
+CREATE TABLE IF NOT EXISTS comments(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS comments_item ON comments(item_id);
+CREATE TABLE IF NOT EXISTS activity(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS activity_item ON activity(item_id);
+CREATE TABLE IF NOT EXISTS approvals(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, status_id int NOT NULL REFERENCES statuses ON DELETE CASCADE, requested_by int REFERENCES users ON DELETE SET NULL, state text NOT NULL DEFAULT 'pending' CHECK(state IN('pending','approved','rejected','cancelled')), decided_by int REFERENCES users ON DELETE SET NULL, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(), decided_at timestamptz);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON approvals(item_id) WHERE state='pending';
+CREATE TABLE IF NOT EXISTS rules(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, event text NOT NULL CHECK(event IN('created','status')), status_id int REFERENCES statuses ON DELETE CASCADE, action text NOT NULL CHECK(action IN('assign','priority','due_in','comment')), value text NOT NULL, enabled boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS notifications(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, item_id int REFERENCES items ON DELETE CASCADE, kind text NOT NULL, text text NOT NULL, dedupe text UNIQUE, read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS notif_user ON notifications(user_id,org_id,id);
+`
+const DATE = 1082
+
+export async function openDb(url = process.env.DATABASE_URL, dir = process.env.DATA_DIR ?? '.data/pg'): Promise<DB> {
+  let db: DB
+  if (url) {
+    pg.types.setTypeParser(DATE, v => v)
+    const pool = new pg.Pool({ connectionString: url })
+    db = {
+      q: async (s, p) => (await pool.query(s, p as any[])).rows,
+      tx: async fn => {
+        const c = await pool.connect()
+        const t: DB = { q: async (s, p) => (await c.query(s, p as any[])).rows, tx: f => f(t), close: async () => {} }
+        try { await c.query('BEGIN'); const r = await fn(t); await c.query('COMMIT'); return r }
+        catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e }
+        finally { c.release() }
+      },
+      close: () => pool.end(),
+    }
+    await pool.query(SCHEMA)
+  } else {
+    if (dir !== 'memory://') mkdirSync(dir, { recursive: true })
+    const lite = await PGlite.create(dir, { parsers: { [DATE]: (v: string) => v } })
+    db = {
+      q: async (s, p) => (await lite.query(s, p as any[])).rows as any,
+      tx: fn => lite.transaction(async c => {
+        const t: DB = { q: async (s, p) => (await c.query(s, p as any[])).rows as any, tx: f => f(t), close: async () => {} }
+        return fn(t)
+      }) as any,
+      close: () => lite.close(),
+    }
+    await lite.exec(SCHEMA)
+  }
+  return db
+}
+export const TZ = process.env.APP_TZ ?? 'Asia/Kuala_Lumpur'
+export const today = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(now)
+export const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)

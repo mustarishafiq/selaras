@@ -1,0 +1,102 @@
+import test, { before } from 'node:test'
+import assert from 'node:assert/strict'
+import { addDays, openDb, today, type DB } from '../server/db.ts'
+import { createApp } from '../server/app.ts'
+import { runAlerts } from '../server/alerts.ts'
+
+let db: DB, app: ReturnType<typeof createApp>
+const client = () => {
+  let cookie = ''
+  return async (method: string, path: string, body?: unknown, want = 200) => {
+    const r = await app.request('/api' + path, { method, headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost' }, body: body ? JSON.stringify(body) : undefined })
+    const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]
+    const j: any = await r.json(); assert.equal(r.status, want, `${method} ${path}: ${JSON.stringify(j)}`); return j
+  }
+}
+const admin = client(), staff = client(), outsider = client()
+let staffId = 0, adminId = 0
+before(async () => {
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); app = createApp(db)
+  await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
+  const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
+  await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
+  await client()('POST', `/invites/${token}/accept`, { name: 'Lagi', password: 'rahsia123' }, 404)
+  await outsider('POST', '/auth/signup', { name: 'Luar', email: 'c@x.test', password: 'rahsia123', workspace: 'Dua' })
+  staffId = (await staff('GET', '/me')).id; adminId = (await admin('GET', '/me')).id
+})
+const mk = async (template: string, key: string, visibility = 'org') => admin('GET', `/projects/${(await admin('POST', '/projects', { name: key, key, template, visibility })).id}`)
+
+test('syarikat lain tidak boleh capai data', async () => {
+  const p = await mk('umum', 'ISO'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Rahsia' })
+  await outsider('GET', `/projects/${p.id}`, undefined, 404); await outsider('GET', `/items/${i.id}`, undefined, 404); await outsider('PATCH', `/items/${i.id}`, { title: 'x' }, 404)
+  assert.equal((await outsider('GET', '/search?q=Rahsia')).length, 0)
+  await admin('PATCH', `/items/${i.id}`, { assignee_id: (await outsider('GET', '/me')).id }, 400)
+})
+test('project private: staff boleh hantar borang tapi tak nampak project', async () => {
+  const p = await mk('finance', 'PRV', 'private')
+  await staff('GET', `/projects/${p.id}`, undefined, 404)
+  const { forms } = await staff('GET', '/requests'), f = forms.find((x: any) => x.id === p.id)
+  await staff('POST', `/requests/${p.id}`, { title: 'Tol' }, 400)
+  await staff('POST', `/requests/${p.id}`, { title: 'Tol', vals: { [f.fields[0].id]: 25.5 } })
+  assert.equal((await staff('GET', '/requests')).mine[0].status_name, 'Tuntutan baru')
+  assert.equal((await staff('GET', '/search?q=Tol')).length, 0)
+  assert.ok((await admin('GET', '/notifications')).some((n: any) => n.kind === 'request'))
+})
+test('finance: tak boleh lompat, perlu kelulusan, pemohon tak boleh lulus sendiri', async () => {
+  const p = await mk('finance', 'FIN', 'org'), [baru, semak, lulus, bayar] = p.statuses.map((s: any) => s.id), vals = { [p.fields[0].id]: 100 }
+  const i = await staff('POST', `/projects/${p.id}/items`, { title: 'Hotel', vals })
+  assert.equal(i.status_id, baru)
+  await staff('PATCH', `/items/${i.id}`, { status_id: bayar }, 400); await staff('PATCH', `/items/${i.id}`, { status_id: semak })
+  await staff('PATCH', `/items/${i.id}`, { status_id: bayar }, 400)
+  const r = await staff('PATCH', `/items/${i.id}`, { status_id: lulus }); assert.equal(r.approval_requested, true); assert.equal(r.status_id, semak)
+  const a = (await admin('GET', '/home')).approvals.find((x: any) => x.id === i.id)
+  await staff('POST', `/approvals/${a.approval_id}/decide`, { approve: true }, 403); await admin('POST', `/approvals/${a.approval_id}/decide`, { approve: false }, 400)
+  await admin('POST', `/approvals/${a.approval_id}/decide`, { approve: true })
+  assert.equal((await staff('GET', `/items/${i.id}`)).status_id, lulus); await staff('PATCH', `/items/${i.id}`, { status_id: bayar })
+  const own = await admin('POST', `/projects/${p.id}/items`, { title: 'Sendiri', vals }); await admin('PATCH', `/items/${own.id}`, { status_id: semak })
+  await admin('PATCH', `/items/${own.id}`, { status_id: lulus }, 400)
+})
+test('marketing: idea tak boleh terus terbit tanpa kelulusan', async () => {
+  const p = await mk('marketing', 'MKT'), i = await staff('POST', `/projects/${p.id}/items`, { title: 'Post' })
+  await staff('PATCH', `/items/${i.id}`, { status_id: p.statuses[3].id }, 400)
+})
+test('alert: lewat, naik ke ketua, dan tak berulang', async () => {
+  const p = await mk('umum', 'ALR'), d = today()
+  const i = await admin('POST', `/projects/${p.id}/items`, { title: 'Lambat', due_date: addDays(d, -3), assignee_id: staffId })
+  await admin('POST', `/projects/${p.id}/items`, { title: 'Esok', due_date: addDays(d, 1), assignee_id: staffId })
+  await runAlerts(db); await runAlerts(db)
+  const s = (await staff('GET', '/notifications')).map((n: any) => n.kind)
+  assert.equal(s.filter((k: string) => k === 'overdue').length, 1); assert.equal(s.filter((k: string) => k === 'due_soon').length, 1)
+  assert.equal((await admin('GET', '/notifications')).filter((n: any) => n.kind === 'escalate' && n.item_id === i.id).length, 1)
+  await db.q(`UPDATE items SET status_id=$1, updated_at=now()-interval '6 days' WHERE id=$2`, [p.statuses[1].id, i.id])
+  await db.q(`UPDATE activity SET created_at=now()-interval '1 day' WHERE item_id=$1`, [i.id]); await runAlerts(db)
+  const k = (await staff('GET', '/notifications')).map((n: any) => n.kind); assert.ok(k.includes('stale')); assert.ok(k.includes('digest'))
+  assert.equal((await admin('GET', '/projects')).find((x: any) => x.id === p.id).health, 'yellow')
+})
+test('automation, field wajib dan mention', async () => {
+  const p = await mk('umum', 'AUT')
+  await admin('POST', `/projects/${p.id}/rules`, { event: 'created', status_id: null, action: 'assign', value: String(staffId) })
+  await admin('POST', `/projects/${p.id}/rules`, { event: 'status', status_id: p.statuses[1].id, action: 'due_in', value: '3' })
+  await admin('POST', `/projects/${p.id}/fields`, { name: 'Kod', kind: 'text', options: [], required: true })
+  await staff('POST', `/projects/${p.id}/fields`, { name: 'X', kind: 'text', options: [], required: false }, 403)
+  await admin('POST', `/projects/${p.id}/items`, { title: 'A' }, 400)
+  const f = (await admin('GET', `/projects/${p.id}`)).fields[0].id
+  const i = await admin('POST', `/projects/${p.id}/items`, { title: 'A', vals: { [f]: 'K1' } }); assert.equal(i.assignee_id, staffId)
+  assert.equal((await staff('PATCH', `/items/${i.id}`, { status_id: p.statuses[1].id })).due_date, addDays(today(), 3))
+  await staff('POST', `/items/${i.id}/comments`, { body: 'Tolong semak', mentions: [adminId] })
+  assert.ok((await admin('GET', '/notifications')).some((n: any) => n.kind === 'mention' && n.item_id === i.id))
+})
+test('sprint: satu aktif, kerja belum siap balik ke backlog', async () => {
+  const p = await mk('it', 'SPR'); for (const n of ['S1', 'S2']) await admin('POST', `/projects/${p.id}/sprints`, { name: n, goal: '', start_date: null, end_date: null })
+  const [a, b] = (await admin('GET', `/projects/${p.id}`)).sprints; const i = await admin('POST', `/projects/${p.id}/items`, { title: 'K', sprint_id: a.id })
+  await admin('POST', `/projects/${p.id}/sprints/${a.id}/start`); await admin('POST', `/projects/${p.id}/sprints/${b.id}/start`, undefined, 409)
+  await admin('POST', `/projects/${p.id}/sprints/${a.id}/close`); assert.equal((await admin('GET', `/items/${i.id}`)).sprint_id, null)
+  await admin('GET', `/projects/${p.id}/report`); await admin('GET', '/overview')
+})
+test('akses: viewer, admin terakhir, dan ahli dibuang', async () => {
+  await admin('PATCH', `/members/${adminId}`, { role: 'member' }, 400)
+  await admin('PATCH', `/members/${staffId}`, { role: 'viewer' })
+  const p = await mk('umum', 'VWR'); await staff('POST', `/projects/${p.id}/items`, { title: 'x' }, 403)
+  await admin('DELETE', `/members/${staffId}`); await staff('GET', '/me', undefined, 401)
+})
+test.after(() => db.close())

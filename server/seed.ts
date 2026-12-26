@@ -1,0 +1,44 @@
+// Data contoh. Semua nama rekaan. Hanya berjalan pada database kosong.
+import { addDays, openDb, today } from './db.ts'
+import { createItem, createProject, hashPassword, type User } from './app.ts'
+const db = await openDb()
+if ((await db.q('SELECT 1 FROM users LIMIT 1')).length) { console.log('Database sudah ada data. Seed dibatalkan.'); process.exit(1) }
+const pw = await hashPassword('demo12345'), d = today()
+await db.tx(async t => {
+  const [o] = await t.q(`INSERT INTO orgs(name) VALUES('Syarikat Contoh') RETURNING id`)
+  const us: User[] = []
+  for (const [n, e, role] of [['Aina Zulkifli', 'aina', 'admin'], ['Danial Hakim', 'danial', 'member'], ['Mei Ling Tan', 'meiling', 'member'], ['Ravi Kumar', 'ravi', 'member'], ['Sofea Rahman', 'sofea', 'member'], ['Hafiz Osman', 'hafiz', 'viewer']] as const) {
+    const [u] = await t.q('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) RETURNING id', [`${e}@contoh.test`, n, pw])
+    await t.q('INSERT INTO memberships VALUES($1,$2,$3)', [o.id, u.id, role]); us.push({ id: u.id, name: n, email: '', role, org_id: o.id, org_name: '' })
+  }
+  const [aina, danial, mei, ravi, sofea] = us
+  const plan: [string, string, string, User, [string, User | null, number, number | null, number, string?][]][] = [
+    ['Website Baru', 'WEB', 'it', danial, [['Susun semula halaman utama', danial, 1, 2, 2], ['Checkout gagal pada Safari', ravi, 1, -3, 3, 'Menunggu log daripada payment gateway'], ['Halaman status pesanan', danial, 2, 1, 2], ['Percepatkan muat gambar', ravi, 0, 6, 1], ['Login dengan nombor telefon', aina, 0, 9, 1], ['Betulkan email resit', ravi, 4, -1, 1], ['Ujian pada phone kecil', danial, 3, 3, 1]]],
+    ['Kempen Tahun Baru', 'MKT', 'marketing', mei, [['Video pembukaan kempen', mei, 1, 1, 3], ['Poster tawaran minggu pertama', sofea, 1, 0, 2], ['Skrip untuk live TikTok', aina, 1, 0, 2], ['Landing page kempen', mei, 0, 5, 2], ['Carousel tip penggunaan', sofea, 0, 8, 1], ['Kalendar posting Januari', mei, 3, -2, 1]]],
+    ['Tuntutan Staff', 'FIN', 'finance', sofea, [['Tol dan parking ke Ipoh', sofea, 1, 2, 1], ['Kerusi pejabat baru', sofea, 1, 4, 1], ['Makan tengah hari dengan klien', null, 0, 7, 1], ['Lesen software tahunan', aina, 0, -4, 2]]],
+    ['HR & Pengambilan', 'HR', 'hr', ravi, [['Temu duga pereka grafik', ravi, 1, 1, 2], ['Onboarding staff gudang', ravi, 1, 4, 1], ['Kemas kini polisi cuti', aina, 0, 11, 1]]],
+    ['Operasi Gudang', 'OPS', 'ops', aina, [['Servis forklift', aina, 1, -1, 2], ['Kiraan stok akhir tahun', danial, 1, 4, 3], ['Tukar vendor kotak', ravi, 0, 10, 1], ['Label rak bahagian B', danial, 3, -3, 0]]],
+  ]
+  for (const [name, key, template, lead, items] of plan) {
+    const p = await createProject(t, aina, { name, key, template, lead_id: lead.id })
+    if (p.visibility === 'private') await t.q('INSERT INTO project_members VALUES($1,$2) ON CONFLICT DO NOTHING', [p.id, lead.id])
+    const st = await t.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), fs = await t.q('SELECT * FROM fields WHERE project_id=$1', [p.id])
+    const vals = Object.fromEntries(fs.filter(f => f.required).map(f => [f.id, 240]))
+    for (const [title, who, s, due, priority, blocked] of items) {
+      const iid = await createItem(t, danial, p, { title, priority, vals, due_date: due === null ? null : addDays(d, due), start_date: due === null ? null : addDays(d, Math.min(due, 0) - 4), blocked: blocked ?? null, type: p.types[key === 'WEB' && /gagal|Betulkan/.test(title) ? 2 : 0] })
+      await t.q(`UPDATE items SET assignee_id=$1,status_id=$2,done_at=CASE WHEN $3='done' THEN now()-interval '2 days' END,created_at=now()-make_interval(days=>$4::int) WHERE id=$5`, [who?.id ?? null, st[s].id, st[s].category, 6 + iid % 9, iid])
+    }
+    if (key === 'WEB') {
+      const [sp] = await t.q(`INSERT INTO sprints(project_id,name,goal,start_date,end_date,state) VALUES($1,'Sprint 1','Checkout stabil sebelum kempen',$2,$3,'active') RETURNING id`, [p.id, addDays(d, -5), addDays(d, 8)])
+      await t.q('UPDATE items SET sprint_id=$1 WHERE project_id=$2 AND num NOT IN(4,5)', [sp.id, p.id])
+    }
+    if (key === 'MKT' || key === 'FIN') {
+      const [i] = await t.q('SELECT id FROM items WHERE project_id=$1 AND num=$2', [p.id, key === 'MKT' ? 2 : 1])
+      await t.q('INSERT INTO approvals(item_id,status_id,requested_by) VALUES($1,$2,$3)', [i.id, st[2].id, danial.id])
+      await t.q('UPDATE statuses SET approver_id=$1 WHERE id=$2', [aina.id, st[2].id])
+    }
+  }
+  await t.q('DELETE FROM notifications')
+})
+console.log('Siap. Log masuk: aina@contoh.test (admin) atau danial@contoh.test (staff), password demo12345')
+await db.close()
