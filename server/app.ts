@@ -10,6 +10,7 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { repoRoutes } from './repos.ts'
 import { releaseRoutes } from './releases.ts'
 import { sprintRoutes } from './sprints.ts'
 import { timeRoutes } from './time.ts'
@@ -54,7 +55,7 @@ const num = (c: Context, k = 'id') => { const n = Number(c.req.param(k)); return
 export const visible = (u: User) => `(p.org_id=${+u.org_id} AND (${u.role === 'admin'} OR p.visibility='org' OR p.lead_id=${+u.id} OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=${+u.id})))`
 // Alert hanya dipaparkan selagi orang itu masih ada akses, atau ia keputusan untuk permohonannya sendiri.
 export const noticeAccess = (u: User, me: string) => ({ open: `(i.id IS NOT NULL AND ${visible(u)})`, sql: `(n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=${me}))` })
-const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name, (SELECT v.name FROM releases v WHERE v.id=i.release_id) release_name,
+const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name, (SELECT v.name FROM releases v WHERE v.id=i.release_id) release_name, (SELECT v.state FROM code_refs v WHERE v.item_id=i.id AND v.kind='pr' ORDER BY v.state IN('open','draft') DESC,v.at DESC,v.id DESC LIMIT 1) pr,
   (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id) kids, (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id AND k.done_at IS NOT NULL) kids_done,
   (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT coalesce(sum(k.mins),0)::int FROM worklogs k WHERE k.item_id=i.id) spent, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
   (SELECT string_agg(p.key||'-'||k.num,', ' ORDER BY k.num) FROM links l JOIN items k ON k.id=l.from_id WHERE l.to_id=i.id AND k.done_at IS NULL) waiting
@@ -422,7 +423,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const u = c.get('user'), p = await project(db, u, num(c))
     const [statuses, fields, sprints, rules, members] = [await db.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), await db.q('SELECT * FROM fields WHERE project_id=$1 ORDER BY position', [p.id]),
       await db.q('SELECT * FROM sprints WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT * FROM rules WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT user_id FROM project_members WHERE project_id=$1', [p.id])]
-    return c.json({ ...p, statuses, fields, sprints, releases: await db.q('SELECT id,name,about,due_date,released_on,notes FROM releases WHERE project_id=$1 ORDER BY released_on NULLS LAST,due_date NULLS LAST,id', [p.id]), rules, member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
+    return c.json({ ...p, statuses, fields, sprints, repo_count: (await db.q('SELECT count(*)::int n FROM repos WHERE project_id=$1', [p.id]))[0].n, releases: await db.q('SELECT id,name,about,due_date,released_on,notes FROM releases WHERE project_id=$1 ORDER BY released_on NULLS LAST,due_date NULLS LAST,id', [p.id]), rules, member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
   })
   const list = z.array(z.string().trim().min(1).max(40)).min(1).max(20)
   app.patch('/api/projects/:id', async c => {
@@ -501,6 +502,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
+  repoRoutes(app, { db, url, fail, body, num, project, log, move: changeStatus, load: async (t, iid) => (await t.q(`${ITEM} WHERE i.id=$1`, [iid]))[0] })
   releaseRoutes(app, { db, fail, body, num, project, people })
 
   // Kerja
@@ -614,6 +616,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
       activity: await db.q('SELECT a.*,u.name FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE item_id=$1 ORDER BY a.id DESC LIMIT 100', [i.id]),
       times: await db.q('SELECT w.id,w.user_id,w.day,w.mins,w.note,u.name FROM worklogs w LEFT JOIN users u ON u.id=w.user_id WHERE w.item_id=$1 ORDER BY w.day DESC,w.id DESC', [i.id]),
       files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
+      dev: await db.q(`SELECT x.id,x.kind,x.ref,x.title,x.url,x.state,x.author,x.at,r.kind host,r.name repo FROM code_refs x JOIN repos r ON r.id=x.repo_id WHERE x.item_id=$1 ORDER BY x.at DESC,x.id DESC LIMIT 100`, [i.id]),
       following: (await db.q('SELECT 1 FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id])).length > 0 })
   })
   app.patch('/api/items/:id', async c => {

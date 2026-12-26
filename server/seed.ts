@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 // Data contoh. Semua nama rekaan. Hanya berjalan pada database kosong.
 import { COLORS } from '../shared/templates.ts'
 import { addDays, openDb, today } from './db.ts'
@@ -67,6 +68,12 @@ await db.tx(async t => {
   const web = await pid('WEB'), ver = async (name: string, about: string, due: number, out: number | null, w: string, notes = '') => { const [r] = await t.q('INSERT INTO releases(project_id,name,about,due_date,released_on,notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [web.id, name, about, addDays(d, due), out === null ? null : addDays(d, out), notes]); await t.q(`UPDATE items SET release_id=$1 WHERE project_id=$2 AND ${w}`, [r.id, web.id]); return r.id }
   for (const [name, about, sp, out] of [['1.0', 'Laman baru yang pertama', 1, -35], ['1.1', 'Katalog produk', 2, -21]] as const) { const l = await t.q(`SELECT i.title,p.key||'-'||i.num code FROM items i JOIN projects p ON p.id=i.project_id JOIN sprints s ON s.id=i.sprint_id WHERE s.project_id=$1 AND s.name=$2 AND i.done_at IS NOT NULL ORDER BY i.num`, [web.id, `Sprint ${sp}`]); await ver(name, about, out, out, `done_at<now() AND sprint_id=(SELECT id FROM sprints WHERE project_id=$2 AND name='Sprint ${sp}')`, l.map(x => `- ${x.title} (${x.code})`).join('\n')) }
   await ver('1.2', 'Troli, bayaran dan checkout stabil', 9, null, `(num IN(2,3,6) OR sprint_id=(SELECT id FROM sprints WHERE project_id=$2 AND name='Sprint 3'))`); await ver('1.3', 'Login lebih mudah', 30, null, 'num IN(4,5)')
+  // Contoh repo: alamat contoh sahaja, tiada repo sebenar.
+  const [repo] = await t.q(`INSERT INTO repos(project_id,kind,key,secret,name,seen_at,user_id) VALUES($1,'github',$2,$3,'contoh/website-baru',now()-interval '12 minutes',$4) RETURNING id`, [web.id, randomBytes(24).toString('hex'), randomBytes(24).toString('hex'), aina.id])
+  const ref = (num: number, kind: string, name: string, title: string, state: string | null, hours: number) => t.q(`INSERT INTO code_refs(repo_id,item_id,kind,ref,title,state,author,at) SELECT $1,id,$2,$3,$4,$5,'Ravi',now()-$6*interval '1 hour' FROM items WHERE project_id=$7 AND num=$8`, [repo.id, kind, name, title, state, hours, web.id, num])
+  await ref(3, 'branch', 'WEB-3-status-pesanan', 'WEB-3-status-pesanan', null, 50); await ref(3, 'pr', '18', 'WEB-3 Halaman status pesanan', 'open', 3)
+  for (const [k, x] of ['Paparkan nombor penghantaran', 'Tambah garis masa pesanan', 'Betulkan teks status', 'Rangka halaman status'].entries()) await ref(3, 'commit', randomBytes(20).toString('hex'), `${x} (WEB-3)`, null, 4 + k * 9)
+  await ref(6, 'pr', '15', 'WEB-6 Betulkan email resit', 'merged', 70); await ref(6, 'branch', 'WEB-6-email-resit', 'WEB-6-email-resit', null, 90)
   // Contoh tapisan: satu dikongsi, satu milik Aina.
   const hr = await pid('HR'), fin = await pid('FIN')
   for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {

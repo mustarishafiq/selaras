@@ -3,6 +3,7 @@ import { pace, sprintReport, type Log } from '../shared/sprint.ts'
 import { clock, hours, parseTime, span } from '../shared/time.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { codes, sign } from '../server/hooks.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { plan, push } from '../shared/plan.ts'
 import { EN, serverText, SERVER, TPL, translate } from '../shared/i18n.ts'
@@ -18,7 +19,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/repos.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -122,4 +123,10 @@ test('nota keluaran: jana, baca dan nama seterusnya', () => {
   const s = draft(l, ['Task', 'Bug']); assert.equal(s, '## Task\n- K1 (W-1)\n- K5 (W-5)\n\n## Bug\n- K3 (W-3)'); assert.equal(draft([l[0]], ['Task', 'Bug'], false), '- K3')
   assert.deepEqual(parse('# A\nteks\n* x\n- y'), [{ h: 'A' }, { p: 'teks' }, { li: ['x', 'y'] }]); assert.equal(plain('Web 1.4', s), 'Web 1.4\n\nTask\n• K1 (W-1)\n• K5 (W-5)\n\nBug\n• K3 (W-3)')
   assert.deepEqual([next([]), next(['1.9']), next(['v2.3-beta']), next(['Raya']), next(['1.5', '1.4'])], ['1.0', '1.10', 'v2.4-beta', '', ''])
+})
+
+test('kod kerja dalam teks repo', () => {
+  assert.deepEqual(codes('WEB', 'feature/web-12-login', 'WEB-3: x, WEB-12', 'XWEB-4 WEB-0 WEB5'), [12, 3])
+  // Contoh rasmi GitHub untuk tandatangan webhook.
+  assert.equal(sign("It's a Secret to Everybody", 'Hello, World!'), 'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17')
 })

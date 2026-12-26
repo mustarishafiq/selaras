@@ -6,6 +6,7 @@ import { runAlerts } from '../server/alerts.ts'
 import { runRepeats } from '../server/repeats.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { store } from '../server/files.ts'
+import { sign } from '../server/hooks.ts'
 import { createServer } from 'node:net'
 import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -410,4 +411,54 @@ test('versi: kumpul, keluarkan, nota, kunci, hak dan alert', async () => {
   await admin('PATCH', `/items/${x.id}`, { release_id: null }, 400); await admin('PATCH', `/items/${z.id}`, { release_id: a }, 400); assert.equal((await admin('POST', `${url}/${b}/items`, { ids: [x.id, z.id] })).n, 1); await admin('POST', `${url}/${a}/items`, { ids: [z.id] }, 400); await admin('DELETE', `${url}/${a}`, undefined, 400); await admin('POST', `${url}/${a}/release`, go, 400)
   assert.ok((await admin('GET', '/search?q=1.1')).some((i: any) => i.id === z.id)); await admin('POST', `${url}/${a}/reopen`); await admin('DELETE', `${url}/${a}`); assert.equal((await admin('GET', `/items/${x.id}`)).release_id, null)
   const q = await mk('it', 'RE2'); const other = await admin('POST', `/projects/${q.id}/items`, { title: 'lain' }); await admin('PATCH', `/items/${other.id}`, { release_id: b }, 400); assert.equal((await admin('POST', `${url}/${b}/items`, { ids: [other.id] })).n, 0); for (const k of [p, q]) await db.q('DELETE FROM projects WHERE id=$1', [k.id])
+})
+
+test('repo: GitHub, GitLab dan Bitbucket menggerakkan kerja', async () => {
+  const p = await mk('it', 'GIT'), at = `/projects/${p.id}/repos`, add = (title: string) => admin('POST', `/projects/${p.id}/items`, { title }), get = (i: any) => admin('GET', `/items/${i.id}`)
+  const st = (f: (s: any) => boolean) => p.statuses.find(f)
+  const other = client(), { token } = await admin('POST', '/invites', { email: 'git@x.test', role: 'member' }); await other('POST', `/invites/${token}/accept`, { name: 'Git', password: 'rahsia123' }); await other('POST', at, { kind: 'github' }, 403); await other('GET', at, undefined, 403)
+  const conn = async (kind: string, pid = at) => { const x = await admin('POST', pid, { kind }), r = (await admin('GET', pid)).repos.find((r: any) => r.id === x.id); assert.ok(!JSON.stringify(r).includes(x.secret)); return { ...x, path: new URL(r.hook).pathname } }
+  const post = async (path: string, headers: Record<string, string>, raw: string, want = 200) => { const r = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw }); assert.equal(r.status, want, await r.text()) }
+  const gh = await conn('github'), hub = (b: any, ev = 'pull_request', want = 200, key = gh.secret) => { const raw = JSON.stringify(b); return post(gh.path, { 'x-github-event': ev, 'x-hub-signature-256': sign(key, raw) }, raw, want) }
+  const repository = { full_name: 'acme/web', html_url: 'https://github.com/acme/web' }, pr = (o: any) => ({ repository, pull_request: { number: 7, title: 'Login', state: 'open', html_url: 'https://github.com/acme/web/pull/7', head: { ref: 'git-1-login' }, user: { login: 'ravi' }, ...o } })
+  const a = await add('Login'), done = st(s => s.category === 'done').id, moves = { branch: null, open: st(s => s.category === 'doing').id, merge: done }
+  await admin('PATCH', at, moves); await admin('PATCH', at, { open: 999999 }, 400)
+
+  // Mesej palsu, rosak atau dari tempat lain ditolak tanpa mengubah kerja.
+  await post('/hook/' + 'a'.repeat(48), { 'x-github-event': 'push' }, '{}', 404)
+  await hub(pr({ merged: true, state: 'closed' }), 'pull_request', 401, 'salah'); assert.equal((await admin('GET', at)).repos[0].error, 'Kod rahsia tidak sepadan')
+  await post(gh.path, { 'x-github-event': 'push' }, '{}', 401); await post(gh.path, { 'x-gitlab-event': 'Push Hook', 'x-gitlab-token': gh.secret }, '{}', 400)
+  await post(gh.path, { 'x-github-event': 'push', 'x-hub-signature-256': sign(gh.secret, 'x') }, 'x', 400); assert.equal((await get(a)).dev.length, 0)
+
+  await hub({ zen: 'x', repository }, 'ping'); let r = (await admin('GET', at)).repos[0]; assert.deepEqual([r.name, r.error, !!r.seen_at], ['acme/web', null, true])
+  await hub({ ref: 'refs/heads/GIT-1-login', repository, commits: [{ id: 'abc1234', message: 'Mula GIT-1 dan GIT-999\n\nbutiran', url: 'javascript:alert(1)', author: { name: 'Ravi' }, timestamp: '2026-01-02T03:04:05Z' }] }, 'push')
+  let i = await get(a); assert.equal(i.code, 'GIT-1'); assert.deepEqual(i.dev.map((x: any) => x.kind).sort(), ['branch', 'commit']); assert.equal(i.dev.find((x: any) => x.kind === 'commit').url, null); assert.equal(i.status_id, a.status_id ?? p.statuses[0].id)
+  await hub(pr({ draft: true })); assert.equal((await get(a)).status_id, p.statuses[0].id)
+  await hub(pr({})); await hub(pr({})); i = await get(a); assert.equal(i.status_id, moves.open); assert.equal(i.pr, 'open'); assert.equal(i.activity.filter((x: any) => x.text === 'pull request #7 dibuka').length, 1)
+  // Dua PR: kerja siap hanya bila kedua-duanya selesai.
+  await hub(pr({ number: 8 })); await hub(pr({ state: 'closed', merged: true })); assert.equal((await get(a)).status_id, moves.open)
+  await hub(pr({ number: 8, state: 'closed' })); i = await get(a); assert.equal(i.status_id, done); assert.ok(i.done_at)
+  await hub(pr({})); assert.equal((await get(a)).status_id, done); assert.equal((await get(a)).dev.find((x: any) => x.ref === '7').state, 'merged')
+  await hub({ ref: 'refs/heads/GIT-1-login', deleted: true, repository, commits: [] }, 'push'); assert.ok(!(await get(a)).dev.some((x: any) => x.kind === 'branch'))
+
+  // Bentuk borang (pilihan asal GitHub), GitLab dan Bitbucket.
+  const b = await add('B'), form = new URLSearchParams({ payload: JSON.stringify(pr({ number: 9, title: 'GIT-2', state: 'closed', merged: true, head: { ref: 'x' } })) }).toString()
+  await post(gh.path, { 'content-type': 'application/x-www-form-urlencoded', 'x-github-event': 'pull_request', 'x-hub-signature-256': sign(gh.secret, form) }, form); assert.equal((await get(b)).status_id, done)
+  const d = await add('C'), gl = await conn('gitlab'), lab = (b: any, want = 200, tok = gl.secret) => post(gl.path, { 'x-gitlab-event': 'x', 'x-gitlab-token': tok }, JSON.stringify(b), want), mr = (state: string) => ({ object_kind: 'merge_request', user: { name: 'Mei' }, project: { path_with_namespace: 'g/api', web_url: 'https://gitlab.com/g/api' }, object_attributes: { iid: 3, title: 'GIT-3 Api', state, source_branch: 'x', url: 'https://gitlab.com/g/api/-/merge_requests/3' } })
+  await lab(mr('opened'), 401, 'salah'); await lab(mr('opened')); assert.equal((await get(d)).status_id, moves.open); await lab(mr('merged')); i = await get(d); assert.equal(i.status_id, done); assert.ok(i.activity.some((x: any) => x.text === 'merge request !3 di-merge'))
+  const e = await add('D'), bb = await conn('bitbucket'), bit = (ev: string, b: any) => { const raw = JSON.stringify(b); return post(bb.path, { 'x-event-key': ev, 'x-hub-signature': sign(bb.secret, raw) }, raw) }, repo2 = { full_name: 'tim/app', links: { html: { href: 'https://bitbucket.org/tim/app' } } }
+  await bit('repo:push', { repository: repo2, push: { changes: [{ old: null, new: { type: 'branch', name: 'feature/GIT-4-x', links: { html: { href: 'https://bitbucket.org/tim/app/branch/x' } } }, commits: [{ hash: 'f00', message: 'GIT-4 a', author: { raw: 'Hafiz <h@x.test>' }, links: {} }] }, { old: { type: 'tag', name: 'GIT-4' }, new: null }] } })
+  i = await get(e); assert.deepEqual(i.dev.map((x: any) => x.author ?? x.ref).sort(), ['Hafiz', 'feature/GIT-4-x'])
+  await bit('pullrequest:fulfilled', { repository: repo2, pullrequest: { id: 5, title: 'Siap', state: 'MERGED', source: { branch: { name: 'feature/GIT-4-x' } }, links: { html: { href: 'https://bitbucket.org/tim/app/pull-requests/5' } } } }); assert.equal((await get(e)).status_id, done)
+
+  // Kelulusan tidak dilangkau, dan laluan yang tak dibenarkan hanya dicatat.
+  const f = await add('E'); await admin('PATCH', `/projects/${p.id}/statuses/${done}`, { needs_approval: true }); for (const _ of [1, 2]) await hub(pr({ number: 20, title: 'GIT-5', state: 'closed', merged: true, head: { ref: 'x' } }))
+  i = await get(f); assert.equal(i.approval.status_id, done); assert.notEqual(i.status_id, done); await admin('POST', `/approvals/${i.approval.id}/decide`, { approve: true }); assert.equal((await get(f)).status_id, done)
+  const g = await add('F'); await admin('PATCH', `/projects/${p.id}/statuses/${p.statuses[0].id}`, { next_ids: [moves.open] }); await hub(pr({ number: 21, title: 'GIT-6', state: 'closed', merged: true, head: { ref: 'x' } }))
+  i = await get(g); assert.equal(i.status_id, p.statuses[0].id); assert.ok(i.activity.some((x: any) => x.text.includes('aliran kerja tidak membenarkannya')))
+
+  // Repo satu project tidak menyentuh project lain, dan kod rahsia lama terbatal.
+  const q = await mk('it', 'LAIN'), z = await admin('POST', `/projects/${q.id}/items`, { title: 'Z' }); await hub(pr({ number: 30, title: 'LAIN-1 XGIT-1', head: { ref: 'x' } })); assert.equal((await get(z)).dev.length, 0)
+  await admin('DELETE', `/projects/${q.id}/repos/${gh.id}`, undefined, 404); const n = await admin('POST', `${at}/${gh.id}/secret`); await hub({ repository }, 'ping', 401); await hub({ repository }, 'ping', 200, n.secret)
+  await admin('DELETE', `${at}/${gh.id}`); assert.equal((await get(a)).dev.length, 0); await hub({ repository }, 'ping', 404, n.secret)
 })

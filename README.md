@@ -101,6 +101,19 @@ Paparan "Versi" kumpulkan kerja yang keluar bersama. Hidupkan dalam Setting proj
 - Bila dikeluarkan, nota dijana daripada kerja yang siap ikut jenis dan boleh diubah. Kerja belum siap dipindah ke versi lain.
 - Versi yang sudah keluar dikunci sehingga dibuka semula. Orang yang buat atau minta kerja di dalamnya dapat satu alert.
 
+## Sambungan GitHub, GitLab dan Bitbucket
+
+**Setting project > Repo.** Pilih platform, kemudian tampal alamat dan kod rahsia yang diberi ke dalam setting webhook repo itu. Panel itu menunjukkan langkahnya dan memberitahu sebaik mesej pertama sampai. Satu project boleh sambung 20 repo, bercampur platform.
+
+- Tulis kod kerja (contohnya `WEB-12`) dalam nama branch atau tajuk pull request untuk menggerakkan kerja. Kod dalam mesej commit hanya memaparkan commit itu pada kerja.
+- Asalnya pull request dibuka membawa kerja ke status semakan (kalau ada), dan merge membawanya ke status siap. Setiap project boleh menukarnya. Draf tidak menggerakkan kerja.
+- Kalau satu kerja ada beberapa pull request, ia bergerak ke siap selepas semuanya selesai dan sekurang-kurangnya satu di-merge.
+- Kerja hanya bergerak ke depan. Kelulusan tetap diminta, dan laluan yang tidak dibenarkan hanya dicatat dalam sejarah.
+- Selaras tidak diberi akses kepada repo. Mesej webhook mengandungi nama branch, tajuk, mesej commit dan nama pengarang; hanya yang menyebut kod kerja disimpan.
+- `APP_URL` perlu ditetapkan kepada alamat awam server supaya platform itu boleh sampai kepadanya. Bitbucket Data Center belum disokong, hanya Bitbucket Cloud.
+
+Kod: `server/hooks.ts` membaca dan mengesahkan mesej setiap platform, `server/repos.ts` menyimpan rujukan dan menggerakkan kerja.
+
 ## Jejak masa
 
 Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, dengan "Catat masa", atau terus dalam helaian mingguan di halaman "Masa".
@@ -129,4 +142,4 @@ Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang di
 
 ## Belum ada
 
-WhatsApp, imbasan virus untuk lampiran, billing SaaS, sambungan GitHub, dan had cubaan login yang dikongsi antara beberapa server.
+WhatsApp, imbasan virus untuk lampiran, billing SaaS, dan had cubaan login yang dikongsi antara beberapa server.

@@ -6,13 +6,14 @@ import { COLORS, PRIORITIES, VIEWS } from '../../shared/templates.ts'
 import { act, useGet } from './lib.ts'
 import { ask } from './controls.tsx'
 import { Empty, Row } from './ui.tsx'
+import { Repos } from './repo.tsx'
 
 const CAT: Record<string, string> = { todo: T('Belum mula'), doing: T('Sedang jalan'), done: T('Siap') }, KIND: Record<string, string> = { text: T('Teks'), number: T('Nombor'), money: T('Duit (RM)'), date: T('Tarikh'), select: T('Pilihan'), checkbox: T('Ya atau tidak') }
 export function SettingsPage({ p }: { p: any }) {
   const [tab, setTab] = useState('asas'), base = `/projects/${p.id}`, save = (b: any) => act('PATCH', base, b, T('Disimpan'))
   if (!p.can_manage) return <Empty title={T('Hanya admin atau ketua project boleh ubah setting.')}><Link className="btn ghost" href={`/p/${p.id}`}>{T('Kembali ke project')}</Link></Empty>
-  return <div className="settings"><nav aria-label={T('Bahagian setting')}>{[['asas', T('Asas')], ['aliran', T('Aliran kerja')], ['field', T('Maklumat & borang')], ['alert', T('Alert')], ['auto', 'Automation'], ['akses', T('Akses')]].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
-    <div key={tab}>{tab === 'asas' ? <Basic p={p} save={save} /> : tab === 'aliran' ? <Flow p={p} base={base} /> : tab === 'field' ? <Fields p={p} base={base} save={save} /> : tab === 'alert' ? <Alerts p={p} save={save} /> : tab === 'auto' ? <Auto p={p} base={base} /> : <Access p={p} save={save} />}</div></div>
+  return <div className="settings"><nav aria-label={T('Bahagian setting')}>{[['asas', T('Asas')], ['aliran', T('Aliran kerja')], ['field', T('Maklumat & borang')], ['alert', T('Alert')], ['auto', 'Automation'], ['repo', 'Repo'], ['akses', T('Akses')]].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
+    <div key={tab}>{tab === 'asas' ? <Basic p={p} save={save} /> : tab === 'aliran' ? <Flow p={p} base={base} /> : tab === 'field' ? <Fields p={p} base={base} save={save} /> : tab === 'alert' ? <Alerts p={p} save={save} /> : tab === 'auto' ? <Auto p={p} base={base} /> : tab === 'repo' ? <Repos p={p} base={base} /> : <Access p={p} save={save} />}</div></div>
 }
 function Basic({ p, save }: any) {
   const [f, setF] = useState({ name: p.name, about: p.about, item_name: p.item_name, types: p.types.join(', ') })

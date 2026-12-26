@@ -75,6 +75,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS releases_name ON releases(project_id,lower(nam
 ALTER TABLE items ADD COLUMN IF NOT EXISTS release_id int REFERENCES releases ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS items_release ON items(release_id) WHERE release_id IS NOT NULL;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS link text;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS code_moves jsonb;
+CREATE TABLE IF NOT EXISTS repos(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN('github','gitlab','bitbucket')), key text NOT NULL UNIQUE, secret text NOT NULL, name text, url text, seen_at timestamptz, error text, user_id int REFERENCES users ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS repos_project ON repos(project_id);
+CREATE TABLE IF NOT EXISTS code_refs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN('branch','commit','pr')), ref text NOT NULL, title text NOT NULL, url text, state text, author text, at timestamptz NOT NULL DEFAULT now(), UNIQUE(repo_id,item_id,kind,ref));
+CREATE INDEX IF NOT EXISTS code_refs_item ON code_refs(item_id);
 ALTER TABLE sprints ADD COLUMN IF NOT EXISTS started_at timestamptz; ALTER TABLE sprints ADD COLUMN IF NOT EXISTS closed_at timestamptz;
 UPDATE sprints SET started_at=least(now(),coalesce(start_date::timestamptz,now())) WHERE started_at IS NULL AND state<>'planned';
 UPDATE sprints SET closed_at=greatest(started_at+interval '1 second',least(now(),coalesce((end_date+1)::timestamptz,now()))) WHERE closed_at IS NULL AND state='closed';

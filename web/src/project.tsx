@@ -1,3 +1,4 @@
+import { PrChip } from './repo.tsx'
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { timed, TimeTag } from './time.tsx'
 import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react'
@@ -39,7 +40,7 @@ export function ProjectPage({ id, view, open, create }: { id: number; view?: str
 export const Card = ({ i, p, open, drag }: { i: any; p: any; open: (id: number) => void; drag?: boolean }) => <article className={'card' + (i.blocked ? ' stuck' : '')} draggable={drag} onDragStart={e => { e.dataTransfer.setData('text/plain', String(i.id)); e.dataTransfer.effectAllowed = 'move' }} onClick={() => open(i.id)}>
   <div className="card-top"><span className="code">{i.code}</span>{i.type !== p.types[0] && <span className="type">{i.type}</span>}<Prio n={i.priority} /><AssigneePick item={i} p={p} /></div>
   <button className="card-title" onClick={e => { e.stopPropagation(); open(i.id) }}>{i.title}</button>
-  {(i.labels.length > 0 || i.blocked || i.pending || i.waiting || i.release_name) && <div className="chips"><Flags i={i} />{i.release_name && p.modules.includes('release') && <span className="label ver" title={T('Versi {0}', i.release_name)}><Tag size={13} />{i.release_name}</span>}{i.labels.map((l: string) => <span key={l} className="label">{l}</span>)}</div>}
+  {(i.labels.length > 0 || i.blocked || i.pending || i.waiting || i.release_name || i.pr === 'open' || i.pr === 'draft') && <div className="chips"><Flags i={i} />{(i.pr === 'open' || i.pr === 'draft') && <PrChip state={i.pr} />}{i.release_name && p.modules.includes('release') && <span className="label ver" title={T('Versi {0}', i.release_name)}><Tag size={13} />{i.release_name}</span>}{i.labels.map((l: string) => <span key={l} className="label">{l}</span>)}</div>}
   <div className="card-foot"><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><span className="meta">{timed(p) && <TimeTag i={i} />}{i.repeat_id && <span title={T('Kerja berulang')}><Repeat size={14} /></span>}{i.kids > 0 && <span title="Subtask"><ListTree size={14} />{i.kids_done}/{i.kids}</span>}{i.file_count > 0 && <span title={T('Fail')}><Paperclip size={14} />{i.file_count}</span>}{i.comment_count > 0 && <span title={T('Komen')}><MessageSquare size={14} />{i.comment_count}</span>}</span></div>
 </article>
 function Board({ p, items, open, filter, none }: V) {

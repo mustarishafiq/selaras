@@ -6,6 +6,7 @@ import { act, ago, me, patchItem, toast, useGet, short } from './lib.ts'
 import { RepeatRow } from './repeat.tsx'
 import { EstimateInput, ItemTime, timed } from './time.tsx'
 import { Files, PickFiles, upload } from './files.tsx'
+import { Dev } from './repo.tsx'
 import { ask, DatePick, SheetFoot } from './controls.tsx'
 import { AssigneePick, DuePick, Face, FieldInput, Loading, Problem, Row, Sheet, StatusPill } from './ui.tsx'
 
@@ -33,6 +34,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         <textarea className="desc" aria-label={T('Penerangan')} placeholder={w ? T('Tambah penerangan') : T('Tiada penerangan')} readOnly={!w} value={desc} onChange={e => setDesc(e.target.value)} onBlur={() => desc !== i.description && patchItem(id, { description: desc })} />
         {timed(p) && <ItemTime key={i.id} i={i} p={p} />}
         <Files i={i} write={w} manage={p.can_manage} />
+        <Dev key={'d' + i.id} i={i} p={p} />
         {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
           {w && <LinkAdd i={i} />}</section>}
         {!i.parent_id && (w || i.children.length > 0) && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
