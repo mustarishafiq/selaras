@@ -1,6 +1,6 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react'
-import { X, CalendarDays, ChevronDown, Lock, Ban, Clock3 } from 'lucide-react'
+import { X, CalendarDays, ChevronDown, Lock, Ban, Clock3, Link2 } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, due, short, me, patchItem, setToast } from './lib.ts'
 
@@ -57,7 +57,8 @@ export function DuePick({ item, write, field = 'due_date' }: { item: any; write:
     {write && <input ref={r} type="date" aria-label={`${field === 'due_date' ? T('Tarikh siap') : T('Tarikh mula')} ${item.code}`} value={v ?? ''} onClick={() => { try { r.current?.showPicker() } catch { /* pelayar lama */ } }} onChange={e => patchItem(item.id, { [field]: e.target.value || null })} />}</span>
 }
 export const Prio = ({ n }: { n: number }) => <span className={`prio p${n}`} title={T('Keutamaan: {0}', T(PRIORITIES[n]))}><i /><i /><i /><b className="sr">{T(PRIORITIES[n])}</b></span>
-export const Flags = ({ i }: { i: any }) => <>{i.blocked && <span className="flag red" title={i.blocked}><Ban size={13} />{T('Tersekat')}</span>}{i.pending && <span className="flag amber"><Clock3 size={13} />{T('Menunggu kelulusan')}</span>}</>
+export const Flags = ({ i }: { i: any }) => <>{i.blocked && <span className="flag red" title={i.blocked}><Ban size={13} />{T('Tersekat')}</span>}{i.pending && <span className="flag amber"><Clock3 size={13} />{T('Menunggu kelulusan')}</span>}<Waiting i={i} /></>
+export const Waiting = ({ i }: { i: any }) => i.waiting && i.category !== 'done' ? <span className="flag wait"><Link2 size={13} />{T('Menunggu {0}', i.waiting)}</span> : null
 export const Private = () => <span className="lock" title={T('Project private')}><Lock size={13} /><b className="sr">Private</b></span>
 const HEALTH: Record<string, string> = { green: T('Terkawal'), yellow: T('Perlu perhatian'), red: T('Bermasalah') }
 export const Health = ({ h }: { h: string }) => <span className={`health ${h}`}>{HEALTH[h]}</span>

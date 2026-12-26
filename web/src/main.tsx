@@ -3,17 +3,18 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Link, Route, Switch, useLocation, useSearch } from 'wouter'
-import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Search as SearchI, Users, Menu, CalendarRange } from 'lucide-react'
+import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Search as SearchI, Users, Menu, CalendarRange, Palmtree } from 'lucide-react'
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
 import { act, qc, useGet } from './lib.ts'
 import { Empty, LangPick, Face, Loading, Private, Problem, Sheet, Toasts } from './ui.tsx'
 import { Auth, Home, NewProject, Notices, Overview, People, Requests, Search } from './pages.tsx'
 import { ProjectPage, Projects } from './project.tsx'
+import { HolidayPage } from './holidays.tsx'
 import { SchedulePage } from './schedule.tsx'
 import { ItemSheet, NewItem } from './item.tsx'
 
-const NAV = [['/', T('Kerja saya'), HomeI], ['/project', lang === 'en' ? 'Projects' : 'Project', FolderKanban], ['/jadual', T('Jadual'), CalendarRange], ['/pantau', T('Pantau'), Eye], ['/permohonan', T('Permohonan'), Inbox], ['/cari', T('Cari'), SearchI], ['/ahli', T('Ahli'), Users]] as const
+const NAV = [['/', T('Kerja saya'), HomeI], ['/project', lang === 'en' ? 'Projects' : 'Project', FolderKanban], ['/jadual', T('Jadual'), CalendarRange], ['/pantau', T('Pantau'), Eye], ['/permohonan', T('Permohonan'), Inbox], ['/cari', T('Cari'), SearchI], ['/cuti', T('Cuti'), Palmtree], ['/ahli', T('Ahli'), Users]] as const
 function App() {
   const { data: u, error } = useGet('/me'), [path] = useLocation()
   if (path.startsWith('/jemputan/')) return <Auth token={path.split('/')[2]} />
@@ -40,7 +41,7 @@ function Shell({ u }: { u: any }) {
       <LangPick save /><div className="who"><Face name={u.name} id={u.id} size={34} /><span>{u.name}</span></div>{out}</aside>
     <header className="top"><Link href="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Selaras</Link><Link href="/cari" className="icon" aria-label={T('Cari')}><SearchI /></Link>{bellB}</header>
     <main className="main"><Switch>
-      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/ahli"><People /></Route>
+      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/ahli"><People /></Route>
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></main>
     <nav className="tabbar" aria-label="Menu">{[NAV[0], NAV[1]].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(Number(/^\/p\/(\d+)/.exec(path)?.[1]) || true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button onClick={() => setMore(true)}><Menu />{T('Lagi')}</button></nav>
     {more && <Sheet title={u.name} onClose={() => setMore(false)}><div className="more">{org}<LangPick save />{NAV.slice(3).map(([h, l, I]) => <Link key={h} href={h} onClick={() => setMore(false)}><I />{l}</Link>)}{out}</div></Sheet>}

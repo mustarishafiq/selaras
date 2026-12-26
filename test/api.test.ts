@@ -115,4 +115,21 @@ test('bahasa: template Inggeris dan pilihan bahasa disimpan', async () => {
   assert.equal(p.item_name, 'Claim'); assert.deepEqual(p.statuses.map((s: any) => s.name), ['New claim', 'In review', 'Approved', 'Paid'])
   await admin('PATCH', '/me', { lang: 'en' }); assert.equal((await admin('GET', '/me')).lang, 'en')
 })
+test('pautan: anjak, tolak pusingan, alert boleh mula, dan undo', async () => {
+  const w = client(), { token } = await admin('POST', '/invites', { email: 'l@x.test', role: 'member' }); await w('POST', `/invites/${token}/accept`, { name: 'Lin', password: 'rahsia123' }); const wid = (await w('GET', '/me')).id
+  const p = await mk('umum', 'LNK'), mkI = (title: string, s: string, d: string) => admin('POST', `/projects/${p.id}/items`, { title, start_date: s, due_date: d, assignee_id: wid })
+  const a = await mkI('A', '2027-01-11', '2027-01-12'), b = await mkI('B', '2027-01-13', '2027-01-14'), c3 = await mkI('C', '2027-01-15', '2027-01-15')
+  await w('POST', '/holidays', { items: [{ date: '2027-01-18', name: 'Cuti' }] }, 403); await admin('POST', '/holidays', { items: [{ date: '2027-01-18', name: 'Cuti' }] })
+  const r = await admin('POST', '/links', { ids: [a.id, b.id, c3.id] }); assert.equal(r.added.length, 2); assert.equal(r.moved.length, 0)
+  await admin('POST', '/links', { ids: [c3.id, a.id] }, 400); await admin('POST', '/links', { ids: [a.id, a.id] }, 400)
+  const m = (await admin('POST', '/schedule', { changes: [{ id: a.id, start_date: '2027-01-12', due_date: '2027-01-14' }] })).moved
+  assert.deepEqual(m.map((x: any) => x.id).sort(), [b.id, c3.id].sort())
+  const at = async (i: any) => { const x = await admin('GET', `/items/${i.id}`); return [x.start_date, x.due_date] }
+  assert.deepEqual(await at(b), ['2027-01-15', '2027-01-19']); assert.deepEqual(await at(c3), ['2027-01-20', '2027-01-20']) // langkau hujung minggu dan cuti 18 Jan
+  await admin('POST', '/schedule', { push: false, changes: m }); assert.deepEqual(await at(b), ['2027-01-13', '2027-01-14'])
+  assert.equal((await admin('GET', `/items/${b.id}`)).waiting, 'LNK-1')
+  await admin('PATCH', `/items/${a.id}`, { status_id: p.statuses[2].id }); assert.ok((await w('GET', '/notifications')).some((n: any) => n.kind === 'ready' && n.item_id === b.id))
+  const o = await mk('umum', 'LN2'), x = await admin('POST', `/projects/${o.id}/items`, { title: 'X' }); await admin('POST', '/links', { ids: [b.id, x.id] }, 400)
+  await outsider('POST', '/links', { ids: [a.id, b.id] }, 404); assert.equal((await outsider('GET', '/links')).length, 0); assert.equal((await outsider('GET', '/me')).holidays.length, 0)
+})
 test.after(() => db.close())

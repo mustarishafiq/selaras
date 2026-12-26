@@ -38,6 +38,10 @@ await db.tx(async t => {
       await t.q('UPDATE statuses SET approver_id=$1 WHERE id=$2', [aina.id, st[2].id])
     }
   }
+  // Contoh pautan dalam Website Baru: halaman status, kemudian muat gambar, kemudian login telefon.
+  for (const [x, y] of [[3, 4], [4, 5]]) await t.q(`INSERT INTO links SELECT a.id,b.id FROM items a JOIN items b ON b.project_id=a.project_id JOIN projects p ON p.id=a.project_id WHERE p.key='WEB' AND a.num=$1 AND b.num=$2`, [x, y])
+  await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=4 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 3), addDays(d, 6)])
+  await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=5 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 9), addDays(d, 12)])
   await t.q('DELETE FROM notifications')
 })
 console.log('Siap. Log masuk: aina@contoh.test (admin) atau danial@contoh.test (staff), password demo12345')

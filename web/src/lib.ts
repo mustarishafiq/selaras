@@ -20,6 +20,7 @@ export async function act(method: string, path: string, body?: unknown, ok?: str
 export async function patchItem(id: number, body: Record<string, unknown>) {
   const r = await act('PATCH', `/items/${id}`, body)
   if (r?.approval_requested) toast(T('Dihantar untuk kelulusan'))
+  else if (r?.moved?.length) toast(T('{0} kerja selepasnya turut bergerak', r.moved.length))
   return r
 }
 const EN = lang === 'en'

@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS items(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY
 CREATE INDEX IF NOT EXISTS items_assignee ON items(assignee_id);
 CREATE INDEX IF NOT EXISTS items_due ON items(due_date) WHERE done_at IS NULL;
 CREATE INDEX IF NOT EXISTS items_parent ON items(parent_id);
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS weekend jsonb NOT NULL DEFAULT '[0,6]';
+CREATE TABLE IF NOT EXISTS holidays(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, date date NOT NULL, name text NOT NULL, PRIMARY KEY(org_id,date));
+CREATE TABLE IF NOT EXISTS links(from_id int NOT NULL REFERENCES items ON DELETE CASCADE, to_id int NOT NULL REFERENCES items ON DELETE CASCADE, PRIMARY KEY(from_id,to_id), CHECK(from_id<>to_id));
+CREATE INDEX IF NOT EXISTS links_to ON links(to_id);
 CREATE TABLE IF NOT EXISTS followers(item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(item_id,user_id));
 CREATE TABLE IF NOT EXISTS comments(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS comments_item ON comments(item_id);

@@ -27,6 +27,8 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {i.approval && (i.approval.can_decide ? <ApprovalBox id={i.approval.id} text={T('{0} minta kelulusan untuk {1}.', i.approval.requested_name ?? T('Seseorang'), i.approval.status_name)} /> : <div className="approve"><p>{T('Menunggu kelulusan untuk')} {i.approval.status_name}.</p></div>)}
         {i.blocked && <div className="blockbox"><Ban size={18} /><p>{i.blocked}</p>{w && <button className="btn ghost" onClick={() => patchItem(id, { blocked: null })}>{T('Dah selesai')}</button>}</div>}
         <textarea className="desc" aria-label={T('Penerangan')} placeholder={w ? T('Tambah penerangan') : T('Tiada penerangan')} readOnly={!w} value={desc} onChange={e => setDesc(e.target.value)} onBlur={() => desc !== i.description && patchItem(id, { description: desc })} />
+        {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
+          {w && <LinkAdd i={i} />}</section>}
         {!i.parent_id && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
           <ul className="subs">{i.children.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}>{k.title}</button><StatusPill item={k} p={p} /><AssigneePick item={k} p={p} /></li>)}</ul>
           {w && <form className="add" onSubmit={async e => { e.preventDefault(); if (sub.trim() && await act('POST', `/projects/${p.id}/items`, { title: sub, parent_id: id, sprint_id: i.sprint_id })) setSub('') }}><Plus size={17} /><input aria-label={T('Subtask baru')} placeholder={T('Tambah subtask')} value={sub} onChange={e => setSub(e.target.value)} /></form>}</section>}
@@ -52,6 +54,10 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
       </aside>
     </div>
   </Sheet>
+}
+function LinkAdd({ i }: { i: any }) {
+  const { data = [] } = useGet(`/projects/${i.project_id}/items`), used = new Set([i.id, ...i.before.map((x: any) => x.id), ...i.after.map((x: any) => x.id)]), can = data.filter((x: any) => x.category !== 'done' && !used.has(x.id))
+  return can.length ? <select className="link-add" aria-label={T('Tambah pautan')} value="" onChange={async e => { const r = await act('POST', '/links', { ids: [+e.target.value, i.id] }); if (r?.moved.length) toast(T('{0} kerja selepasnya turut bergerak', r.moved.length)) }}><option value="">{T('Pilih kerja yang mesti siap dahulu')}</option>{can.map((x: any) => <option key={x.id} value={x.id}>{x.code} {x.title}</option>)}</select> : null
 }
 export function NewItem({ onClose, pid }: { onClose: () => void; pid?: number }) {
   const { data: ps } = useGet('/projects'), can = (ps ?? []).filter((x: any) => !x.archived)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { plan } from '../shared/plan.ts'
+import { plan, push } from '../shared/plan.ts'
 import { EN, serverText, SERVER, TPL, translate } from '../shared/i18n.ts'
 import { TEMPLATES, VIEWS, PRIORITIES } from '../shared/templates.ts'
 const same = new Set(['Task', 'Feature', 'Bug', 'Epic', 'Backlog', 'Review', 'Testing', 'Environment', 'Production', 'Staging', 'Development', 'IT & software', 'Marketing', 'Finance', 'HR', 'Support', 'Operations', 'Content', 'Design', 'Event', 'Facebook', 'Instagram', 'TikTok', 'Website', 'Onboarding', 'Ticket', 'Vendor', 'Sprint'])
@@ -21,12 +21,29 @@ test('semua mesej server ada terjemahan Inggeris', () => {
   assert.equal(serverText('en', 'Sudah lewat: WEB-2 Checkout: gagal'), 'Now late: WEB-2 Checkout: gagal')
   assert.equal(translate('en', '{0} kerja dah lewat', 1), '1 task is late'); assert.equal(translate('en', '{0} kerja dah lewat', 2), '2 tasks are late')
 })
+const cal = { weekend: [0, 6], holidays: [] as { date: string }[] }
 const it = (id: number, a: number | null = null, s: string | null = null, d: string | null = null) => ({ id, assignee_id: a, start_date: s, due_date: d }), o = { start: '2027-01-08', days: 2, mode: 'chain' as const, skip: true, keep: false }
 test('auto jadual', () => {
   // 8 Jan 2027 ialah Jumaat
-  assert.deepEqual(plan([it(1), it(2)], o).map(r => [r.start_date, r.due_date]), [['2027-01-08', '2027-01-11'], ['2027-01-12', '2027-01-13']])
-  assert.deepEqual(plan([it(1), it(2)], { ...o, skip: false }).map(r => r.start_date), ['2027-01-08', '2027-01-10'])
-  assert.deepEqual(plan([it(1, 5), it(2, 6), it(3, 5)], { ...o, mode: 'person' }).map(r => r.start_date), ['2027-01-08', '2027-01-08', '2027-01-12'])
-  assert.deepEqual(plan([it(1), it(2)], { ...o, mode: 'together' }).map(r => r.start_date), ['2027-01-08', '2027-01-08'])
-  assert.equal(plan([it(1, null, '2027-02-01', '2027-02-03')], { ...o, start: '2027-01-11', keep: true })[0].due_date, '2027-01-13')
+  assert.deepEqual(plan([it(1), it(2)], o, cal).map(r => [r.start_date, r.due_date]), [['2027-01-08', '2027-01-11'], ['2027-01-12', '2027-01-13']])
+  assert.deepEqual(plan([it(1), it(2)], { ...o, skip: false }, cal).map(r => r.start_date), ['2027-01-08', '2027-01-10'])
+  assert.deepEqual(plan([it(1, 5), it(2, 6), it(3, 5)], { ...o, mode: 'person' }, cal).map(r => r.start_date), ['2027-01-08', '2027-01-08', '2027-01-12'])
+  assert.deepEqual(plan([it(1), it(2)], { ...o, mode: 'together' }, cal).map(r => r.start_date), ['2027-01-08', '2027-01-08'])
+  assert.equal(plan([it(1, null, '2027-02-01', '2027-02-03')], { ...o, start: '2027-01-11', keep: true }, cal)[0].due_date, '2027-01-13')
+})
+test('cuti umum dan hari rehat ikut negeri dilangkau', () => {
+  const h = { weekend: [0, 6], holidays: [{ date: '2027-01-11' }] }
+  assert.deepEqual(plan([it(1), it(2)], o, h).map(r => [r.start_date, r.due_date]), [['2027-01-08', '2027-01-12'], ['2027-01-13', '2027-01-14']])
+  assert.equal(plan([it(1)], o, { weekend: [5, 6], holidays: [] })[0].start_date, '2027-01-10')
+})
+test('auto jadual ikut pautan walaupun susunan terbalik', () => {
+  const r = plan([it(2, 6), it(1, 5)], { ...o, mode: 'person' }, cal, [{ from_id: 1, to_id: 2 }])
+  assert.deepEqual(r.map(x => [x.id, x.start_date]), [[2, '2027-01-12'], [1, '2027-01-08']])
+  assert.equal(plan([it(2)], o, cal, [{ from_id: 9, to_id: 2 }], [it(9, null, '2027-01-18', '2027-01-20')])[0].start_date, '2027-01-21')
+})
+test('anjak berantai: ke hadapan sahaja, kekal tempoh, abaikan yang siap', () => {
+  const L = [{ from_id: 1, to_id: 2 }, { from_id: 2, to_id: 3 }], a = [it(1, null, '2027-01-11', '2027-01-14'), it(2, null, '2027-01-13', '2027-01-14'), it(3, null, '2027-01-15', '2027-01-15')]
+  assert.deepEqual(push(a, L, [1], cal), [{ id: 2, start_date: '2027-01-15', due_date: '2027-01-18' }, { id: 3, start_date: '2027-01-19', due_date: '2027-01-19' }])
+  assert.deepEqual(push([a[0], it(2, null, '2027-02-01', '2027-02-02'), a[2]], L, [1], cal), [])
+  assert.deepEqual(push([a[0], { ...a[1], done: true }, a[2]], L, [1], cal), [])
 })
