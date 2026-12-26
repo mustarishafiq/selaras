@@ -10,6 +10,7 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
 import { repoRoutes } from './repos.ts'
 import { releaseRoutes } from './releases.ts'
 import { sprintRoutes } from './sprints.ts'
@@ -244,7 +245,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL }: { mail?: Mailer; files?: Store; google?: Google; url?: string } = {}) {
+export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   app.use('/api/*', csrf())
@@ -325,6 +326,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     return login(c, r.u, r.o)
   })
 
+  const waKit = { db, wa, fail, body, limit }; waPublic(app, waKit)
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
     const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
@@ -335,7 +337,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
   app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail?.on, max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
-  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id]); return c.json({ ok: true }) })
+  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
     const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
     const [x] = await db.q('SELECT password_hash FROM users WHERE id=$1', [u.id]); if (!x.password_hash) await fresh(c); else if (!await checkPassword(b.current ?? '', x.password_hash)) fail(400, 'Password sekarang salah')
@@ -502,6 +504,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
+  waRoutes(app, waKit)
   repoRoutes(app, { db, url, fail, body, num, project, log, move: changeStatus, load: async (t, iid) => (await t.q(`${ITEM} WHERE i.id=$1`, [iid]))[0] })
   releaseRoutes(app, { db, fail, body, num, project, people })
 

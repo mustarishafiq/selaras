@@ -6,8 +6,11 @@ import { serverText, translate, type Lang } from '../shared/i18n.ts'
 export type Mail = { to: string; subject: string; text: string; html: string }
 export type Sender = (m: Mail) => Promise<unknown>
 // Alert yang perlu tindakan. Yang lain (komen, siap, ringkasan) hanya dihantar kalau orang itu pilih "semua".
-export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security']
+export const URGENT = ['assigned', 'mention', 'approval', 'decision', 'blocked', 'ready', 'request', 'due_soon', 'overdue', 'escalate', 'security', 'wa']
 const WAIT = 3, GAP = 15, OPEN = 7, CLOSE = 22 // minit, minit, jam
+
+// Tiada email atau WhatsApp pada waktu malam.
+export const quiet = (now: Date) => { const h = +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(now); return h < OPEN || h >= CLOSE }
 
 export function smtp(): { send: Sender; url: string } | null {
   const { SMTP_URL, MAIL_FROM, APP_URL } = process.env
@@ -35,8 +38,7 @@ export function createMail(db: DB, send: Sender | null, base = '') {
 
   // Gabungkan alert setiap orang menjadi satu email. Yang sudah dibaca dalam sistem tidak dihantar.
   async function collect(now: Date) {
-    const hour = +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(now)
-    if (hour < OPEN || hour >= CLOSE) return
+    if (quiet(now)) return
     const due = `n.mailed_at IS NULL AND n.read_at IS NULL AND n.created_at>$1::timestamptz-interval '24 hours' AND (u.mail='all' OR (u.mail='important' AND n.kind=ANY($2::text[])))`
     const groups = await db.q(`SELECT u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM notifications n JOIN users u ON u.id=n.user_id JOIN orgs o ON o.id=n.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id
       WHERE ${due} AND (u.mailed_at IS NULL OR u.mailed_at<=$1::timestamptz-interval '${GAP} minutes') GROUP BY u.id,m.role,o.id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} minutes'`, [now.toISOString(), URGENT])

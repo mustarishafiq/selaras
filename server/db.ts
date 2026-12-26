@@ -76,6 +76,15 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS release_id int REFERENCES releases ON
 CREATE INDEX IF NOT EXISTS items_release ON items(release_id) WHERE release_id IS NOT NULL;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS link text;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS code_moves jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS wa text NOT NULL DEFAULT 'important' CHECK(wa IN('important','all','off'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_at timestamptz;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS wa_at timestamptz;
+CREATE INDEX IF NOT EXISTS notif_wa ON notifications(created_at) WHERE wa_at IS NULL AND read_at IS NULL;
+CREATE TABLE IF NOT EXISTS wa_config(org_id int PRIMARY KEY REFERENCES orgs ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN('wabot','meta')), ident text NOT NULL, token text NOT NULL, mode text NOT NULL CHECK(mode IN('text','template')), template text, langs jsonb NOT NULL DEFAULT '["ms"]', name text, error text, sent_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS wa_links(token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, phone text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS wa_outbox(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, phone text NOT NULL, lang text NOT NULL, msg jsonb NOT NULL, attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS repos(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN('github','gitlab','bitbucket')), key text NOT NULL UNIQUE, secret text NOT NULL, name text, url text, seen_at timestamptz, error text, user_id int REFERENCES users ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS repos_project ON repos(project_id);
 CREATE TABLE IF NOT EXISTS code_refs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN('branch','commit','pr')), ref text NOT NULL, title text NOT NULL, url text, state text, author text, at timestamptz NOT NULL DEFAULT now(), UNIQUE(repo_id,item_id,kind,ref));

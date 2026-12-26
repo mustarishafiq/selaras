@@ -1,3 +1,5 @@
+import { alertText, phoneOf, showPhone } from '../shared/wa.ts'
+import { lock, unlock } from '../server/wa.ts'
 import { draft, next, parse, plain } from '../shared/release.ts'
 import { pace, sprintReport, type Log } from '../shared/sprint.ts'
 import { clock, hours, parseTime, span } from '../shared/time.ts'
@@ -13,13 +15,13 @@ const same = new Set(['Task', 'Feature', 'Bug', 'Epic', 'Backlog', 'Review', 'Te
 test('semua teks antara muka ada terjemahan Inggeris', () => {
   const miss = new Set<string>()
   for (const f of readdirSync('web/src').filter(f => /\.tsx?$/.test(f))) for (const m of readFileSync('web/src/' + f, 'utf8').matchAll(/\bT\('((?:[^'\\]|\\.)*)'/g)) { const k = m[1].replace(/\\'/g, "'"); if (!Object.hasOwn(EN, k)) miss.add(k) }
-  for (const m of readFileSync('server/mail.ts', 'utf8').matchAll(/\btr\('([^']*)'/g)) if (!Object.hasOwn(EN, m[1])) miss.add(m[1])
+  for (const m of (readFileSync('server/mail.ts', 'utf8') + readFileSync('server/wa.ts', 'utf8') + readFileSync('shared/wa.ts', 'utf8')).matchAll(/\btr\('([^']*)'/g)) if (!Object.hasOwn(EN, m[1])) miss.add(m[1])
   for (const s of [...VIEWS.map(v => v[1]), ...PRIORITIES]) if (!Object.hasOwn(EN, s) && !same.has(s)) miss.add(s)
   for (const t of TEMPLATES) for (const s of [t.name, t.about, t.itemName, ...t.types, ...t.statuses.map(x => x.name), ...t.fields.flatMap(f => [f.name, ...f.options ?? []])]) if (!Object.hasOwn(TPL, s) && !same.has(s)) miss.add(s)
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/repos.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/repos.ts', 'utf8') + readFileSync('server/wa.ts', 'utf8').replace(/new WaError\('\w+', /g, 'fail(400, ') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -129,4 +131,10 @@ test('kod kerja dalam teks repo', () => {
   assert.deepEqual(codes('WEB', 'feature/web-12-login', 'WEB-3: x, WEB-12', 'XWEB-4 WEB-0 WEB5'), [12, 3])
   // Contoh rasmi GitHub untuk tandatangan webhook.
   assert.equal(sign("It's a Secret to Everybody", 'Hello, World!'), 'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17')
+})
+test('nombor telefon dan token WhatsApp', () => {
+  for (const [a, b] of [['012-345 6789', '60123456789'], ['+60 12 345 6789', '60123456789'], ['0060123456789', '60123456789'], ['60123456789', '60123456789'], ['+65 9123 4567', '6591234567'], ['abc', null], ['', null], ['012', null], ['+0123456789', null]] as const) assert.equal(phoneOf(a), b, a)
+  assert.equal(showPhone('60123456789'), '+60 12-345 6789')
+  const many = alertText((k, ...a) => k.replace('{0}', String(a[0])), 'A', 'B', Array.from({ length: 8 }, (_, n) => ({ text: 'Kerja ' + n, href: '/' + n })), '/semua'); assert.equal(many.href, '/semua'); assert.match(many.body, /Lihat 3 lagi/); assert.ok(!many.body.includes('Kerja 5'))
+  const old = process.env.SECRET_KEY; process.env.SECRET_KEY = 'satu'; const x = lock('token'); assert.ok(!x.includes('token')); assert.equal(unlock(x), 'token'); process.env.SECRET_KEY = 'dua'; assert.throws(() => unlock(x), /SECRET_KEY/); if (old === undefined) delete process.env.SECRET_KEY; else process.env.SECRET_KEY = old
 })

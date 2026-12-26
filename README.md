@@ -29,6 +29,8 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 | `APP_TZ` | Asal `Asia/Kuala_Lumpur` |
 | `SMTP_URL`, `MAIL_FROM`, `APP_URL` | Email. Ketiga-tiganya perlu diisi bersama |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Log masuk Google. Perlu `APP_URL`; redirect URI ialah `<APP_URL>/api/auth/google/callback` |
+| `SECRET_KEY` | Mengunci token WhatsApp dalam database. Guna teks rawak yang panjang dan simpan salinannya: kalau ia hilang atau bertukar, token perlu dimasukkan semula |
+| `META_GRAPH_VERSION` | Versi Graph API Meta, asal `v26.0` |
 | `FILES_DIR` | Folder lampiran, asal `.data/files` |
 | `MAX_FILE_MB`, `ORG_STORAGE_GB` | Had setiap fail (25) dan setiap syarikat (5) |
 
@@ -114,6 +116,18 @@ Paparan "Versi" kumpulkan kerja yang keluar bersama. Hidupkan dalam Setting proj
 
 Kod: `server/hooks.ts` membaca dan mengesahkan mesej setiap platform, `server/repos.ts` menyimpan rujukan dan menggerakkan kerja.
 
+## Alert WhatsApp
+
+**Tetapan** (admin sahaja). Setiap syarikat menyambung akaun sendiri, sama ada **Wabot** (Instance ID dan Access Token) atau **WhatsApp Cloud API** Meta (Phone number ID dan token kekal). Kemudian setiap orang menyambung nombor sendiri di **Akaun** dan mengesahkannya dengan menekan link yang sampai di WhatsApp.
+
+- Nombor rasmi (Cloud API, atau nombor Official di Wabot) perlukan template yang Meta luluskan. Halaman Tetapan memberi teksnya dalam BM dan Inggeris untuk disalin. Nombor Wabot biasa menghantar teks terus.
+- Alert menunggu 3 minit dan digabung dalam satu mesej, paling kerap setiap 15 minit. Tiada mesej antara 10 malam dan 7 pagi, dan alert yang sudah dibaca tidak dihantar.
+- Setiap orang memilih yang penting sahaja, semua, atau tiada. Asalnya yang penting sahaja.
+- Kalau penyedia tidak mengesahkan penghantaran, mesej itu tidak diulang supaya orang tidak menerimanya dua kali. Token atau template yang ditolak menghentikan penghantaran dan memberitahu admin.
+- `APP_URL` wajib. Tetapkan `SECRET_KEY` supaya token disimpan berkunci; tanpanya token disimpan sebagai teks biasa dalam database.
+
+Kod: `server/wa.ts` penyedia, barisan dan API, `shared/wa.ts` nombor dan teks mesej.
+
 ## Jejak masa
 
 Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, dengan "Catat masa", atau terus dalam helaian mingguan di halaman "Masa".
@@ -142,4 +156,4 @@ Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang di
 
 ## Belum ada
 
-WhatsApp, imbasan virus untuk lampiran, billing SaaS, dan had cubaan login yang dikongsi antara beberapa server.
+Imbasan virus untuk lampiran, billing SaaS, dan had cubaan login yang dikongsi antara beberapa server.

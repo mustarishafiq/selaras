@@ -7,6 +7,7 @@ import { act, ago, api, qc, toast, useGet } from './lib.ts'
 import { AuthFrame, canPasskey, GoogleIcon, passkeyError, toGoogle, why } from './auth.tsx'
 import { ask } from './controls.tsx'
 import { DEFAULT, palette, setTheme } from './theme.ts'
+import { MyPhone } from './wa.tsx'
 import { Face, LangPick, Loading, Problem, Row } from './ui.tsx'
 
 export function Forgot({ back, start }: { back: () => void; start: string }) {
@@ -57,6 +58,6 @@ export function Account() {
     <div className="stack"><Ways u={u} /><section><h2>{T('Alert melalui email')}</h2>{!u.mail_on && <p className="notice">{T('Email belum disediakan pada server ini. Pilihan anda akan digunakan bila ia sedia.')}</p>}
       <div className="choices">{LEVEL.map(([k, l, d]) => <label key={k}><input type="radio" name="mail" checked={lv === k} onChange={async () => { setLv(k); if (!await act('PATCH', '/me', { mail: k }, T('Tetapan disimpan'))) setLv(u.mail) }} /><span><b>{l}</b><small>{d}</small></span></label>)}</div>
       <p className="muted">{T('Beberapa alert digabungkan dalam satu email. Alert yang sudah anda baca tidak dihantar, dan tiada email antara 10 malam dan 7 pagi.')}</p>
-      {u.role === 'admin' && u.mail_on && <button className="btn ghost" onClick={() => act('POST', '/mail/test', undefined, T('Email ujian dihantar ke {0}', u.email))}><Send size={16} />{T('Hantar email ujian')}</button>}</section></div>
+      {u.role === 'admin' && u.mail_on && <button className="btn ghost" onClick={() => act('POST', '/mail/test', undefined, T('Email ujian dihantar ke {0}', u.email))}><Send size={16} />{T('Hantar email ujian')}</button>}</section><MyPhone levels={LEVEL} /></div>
   </div></>
 }

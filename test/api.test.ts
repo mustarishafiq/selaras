@@ -4,6 +4,7 @@ import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runRepeats } from '../server/repeats.ts'
+import { createWa, type Wa } from '../server/wa.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { store } from '../server/files.ts'
 import { sign } from '../server/hooks.ts'
@@ -12,6 +13,7 @@ import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+let wa: Wa, waSay: (u: string) => Response = () => Response.json({}); const waLog: { url: string; body: any; auth?: string }[] = []
 let db: DB, app: ReturnType<typeof createApp>
 let mail: ReturnType<typeof createMail>, broken = false
 const sent: Mail[] = [], dir = mkdtempSync(join(tmpdir(), 'sl-')), files = store(dir)
@@ -26,7 +28,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/'); app = createApp(db, { mail, files })
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/'); wa = createWa(db, { url: 'https://kerja.test/', call: async (u, i) => { waLog.push({ url: u, body: i.body ? JSON.parse(String(i.body)) : null, auth: (i.headers as any)?.authorization }); return waSay(u) } }); app = createApp(db, { mail, files, wa })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -186,6 +188,34 @@ test('alert email: digabung, ikut pilihan, hormat masa dan akses', async () => {
   await w('PATCH', '/me', { mail: 'all' }); assert.equal((await run(t)).length, 1)
   await admin('POST', `/items/${b.id}/comments`, { body: '@M sini', mentions: [wid] }); await age(5, t); assert.equal((await run(t)).length, 0) // jeda 15 minit
   await db.q('UPDATE users SET mailed_at=NULL WHERE id=$1', [wid]); await db.q('DELETE FROM project_members WHERE project_id=$1 AND user_id=$2', [p.id, wid]); assert.equal((await run(t)).length, 0) // akses sudah dibuang
+})
+test('WhatsApp: sambung, sahkan nombor, gabung, waktu senyap, ralat penyedia', async () => {
+  const w = await joinOrg('wa@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'WAP'), t = noon(), web = 'https://kerja.test'
+  const age = (m: number, at: Date) => db.q('UPDATE notifications SET created_at=$1::timestamptz-make_interval(mins=>$2) WHERE user_id=$3 AND wa_at IS NULL', [at.toISOString(), m, wid]), free = () => db.q('UPDATE users SET wa_at=NULL WHERE id=$1', [wid]), give = (title: string) => admin('POST', `/projects/${p.id}/items`, { title, assignee_id: wid })
+  const run = async (at = t) => { waLog.length = 0; await wa.tick(at); return waLog.filter(x => x.body?.number === '60123456789' || x.body?.to === '60123456789') }, ok = (extra = {}) => (u: string) => Response.json(u.includes('check_instance') ? { status: 'success', official_api: false, ...extra } : { status: 'success', message_id: 'x1' })
+  await w('GET', '/wa', undefined, 403); await w('PUT', '/wa', { kind: 'wabot', ident: 'ABCD1', token: 'rahsia-wabot' }, 403); await w('POST', '/me/phone', { phone: '012-345 6789' }, 400) // belum disambung
+  waSay = () => Response.json({ status: 'error', message: 'invalid' }); await admin('PUT', '/wa', { kind: 'wabot', ident: 'ABCD1', token: 'salah' }, 400); assert.equal((await admin('GET', '/wa')).conf, null)
+  waSay = ok({ connection_status: 'disconnected' }); await admin('PUT', '/wa', { kind: 'wabot', ident: 'ABCD1', token: 'x' }, 400)
+  waSay = ok(); assert.equal((await admin('PUT', '/wa', { kind: 'wabot', ident: 'ABCD1', token: 'rahsia-wabot' })).mode, 'text'); const seen = await admin('GET', '/wa'); assert.ok(seen.conf.ready && !JSON.stringify(seen).includes('rahsia-wabot'))
+  // Nombor hanya dipakai selepas link dalam WhatsApp ditekan.
+  await w('POST', '/me/phone', { phone: '03 12' }, 400); waLog.length = 0; await w('POST', '/me/phone', { phone: '012-345 6789' }); assert.equal(waLog[0].body.number, '60123456789'); const token = waLog[0].body.message.match(/nombor\/([\w-]+)/)[1]
+  assert.equal((await w('GET', '/me/phone')).phone, null); await give('Awal'); await age(5, t); assert.equal((await run()).length, 0); const none = client(); assert.equal((await none('GET', `/auth/phone/${token}`)).phone, '60123456789'); assert.equal((await w('GET', '/me/phone')).phone, null)
+  await none('POST', `/auth/phone/${token}`); await none('POST', `/auth/phone/${token}`, undefined, 404); assert.equal((await w('GET', '/me/phone')).phone, '60123456789'); await db.q('UPDATE users SET phone_at=$2 WHERE id=$1', [wid, new Date(+t - 9 * 3600e3).toISOString()]); await db.q('UPDATE notifications SET wa_at=now()')
+  const a = await give('Satu'); await give('Dua'); await age(1, t); assert.equal((await run()).length, 0); const night = new Date(today() + 'T23:00:00+08:00'); await age(5, night); assert.equal((await run(night)).length, 0)
+  await age(5, t); const one = await run(); assert.equal(one.length, 1); assert.match(one[0].body.message, /2 alert baru/); assert.ok(one[0].body.message.includes(`${web}/?org=`) && one[0].body.message.includes(`kerja=${a.id}`)); assert.equal((await run()).length, 0)
+  await admin('POST', `/items/${a.id}/comments`, { body: 'biasa' }); await age(5, t); await free(); assert.equal((await run()).length, 0); await w('PATCH', '/me', { wa: 'all' }); assert.equal((await run()).length, 1) // komen biasa ikut pilihan
+  await give('Tiga'); await age(5, t); await free(); await w('PATCH', '/me', { wa: 'off' }); assert.equal((await run()).length, 0); await w('PATCH', '/me', { wa: 'important' })
+  // Jawapan yang tak pasti tidak dihantar semula, sebab mesej mungkin sudah sampai.
+  waSay = () => new Response('', { status: 502 }); assert.equal((await run()).length, 1); await db.q('UPDATE wa_outbox SET next_at=now()'); assert.equal((await run()).length, 0)
+  // Alamat sandaran hanya bila alamat utama tidak dapat dicapai.
+  await give('Empat'); await age(5, t); await free(); waSay = u => { if (u.includes('wabot.io')) throw Object.assign(new TypeError('x'), { cause: { code: 'ENOTFOUND' } }); return Response.json({ status: 'success' }) }; const two = await run(); assert.deepEqual(two.map(x => new URL(x.url).host), ['app.wabot.io', 'app.wabot.my'])
+  // Cloud API: perlu template, nilai tanpa baris baru, dan token rosak hentikan penghantaran sekali sahaja.
+  waSay = u => Response.json(u.includes('fields=') ? { display_phone_number: '+60 11-1111 1111', verified_name: 'Contoh' } : { messages: [{ id: 'wamid.1' }] }); await admin('PUT', '/wa', { kind: 'meta', ident: '1112223334' }, 400); assert.equal((await admin('PUT', '/wa', { kind: 'meta', ident: '1112223334', token: 'EAAG' })).mode, 'template')
+  await give('Lima\n  baris'); await age(5, t); await free(); assert.equal((await run()).length, 0); await admin('PATCH', '/wa', { template: 'Salah Nama', langs: ['ms'] }, 400); await admin('PATCH', '/wa', { template: 'selaras_alert', langs: ['ms'] })
+  const [m] = await run(); assert.equal(m.auth, 'Bearer EAAG'); assert.equal(m.body.template.language.code, 'ms'); assert.equal(m.body.template.components[0].parameters.length, 4); assert.ok(m.body.template.components[0].parameters.every((x: any) => x.text && !/\s{2}|\n/.test(x.text)))
+  waSay = () => Response.json({ error: { code: 190, message: 'expired' } }, { status: 401 }); await give('Enam'); await age(5, t); await free(); await run(); await run(); const bad = await admin('GET', '/wa'); assert.match(bad.conf.error, /Meta menolak token/); assert.equal(bad.conf.ready, false)
+  assert.equal((await admin('GET', '/notifications')).filter((n: any) => n.kind === 'wa').length, 1); waSay = () => Response.json({ display_phone_number: '+60 11', messages: [{ id: '1' }] }); await admin('PUT', '/wa', { kind: 'meta', ident: '1112223334', token: 'BARU' }); await db.q('UPDATE wa_outbox SET next_at=now()'); assert.equal((await run()).length, 1) // baris yang tertahan sampai selepas dibaiki
+  await w('DELETE', '/me/phone'); await give('Tujuh'); await age(5, t); await free(); assert.equal((await run()).length, 0); await admin('DELETE', '/wa'); assert.equal((await admin('GET', '/wa')).conf, null)
 })
 test('fail: akses, paparan selamat, had, dan dibersihkan bila kerja dipadam', async () => {
   await joinOrg('fail@x.test'); const A = await cookieOf('a@x.test'), B = await cookieOf('fail@x.test'), C = await cookieOf('c@x.test'), p = await mk('umum', 'FIL', 'private'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Fail' })
