@@ -48,6 +48,7 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
 - `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
 - `server/views.ts`, `shared/filter.ts` tapisan dan carian
+- `server/releases.ts`, `shared/release.ts` versi dan nota keluaran
 - `server/sprints.ts`, `shared/sprint.ts` sprint, burndown dan velocity
 - `server/time.ts`, `shared/time.ts` jejak masa
 - `server/repeats.ts`, `shared/repeat.ts` kerja berulang
@@ -91,6 +92,14 @@ Paparan "Sprint" ada dua bahagian: Rancang dan Laporan. Laporan tunjuk burndown 
 - Garis rancangan ikut hari bekerja dan cuti syarikat.
 - Setiap perubahan direkod oleh trigger `sprint_track` dalam database, jadi import, tindakan pukal dan padam turut dikira. Untuk sprint yang bermula sebelum ciri ini ada, sejarahnya dianggar daripada tarikh mula dan tarikh siap kerja.
 - Bila tutup sprint, kerja belum siap boleh dibawa ke sprint seterusnya atau balik ke backlog.
+
+## Versi dan nota keluaran
+
+Paparan "Versi" kumpulkan kerja yang keluar bersama. Hidupkan dalam Setting project, bahagian Paparan (template IT menghidupkannya terus).
+
+- Satu kerja boleh berada dalam satu versi. Pilih pada panel kerja, tambah banyak sekali gus, atau import daripada lajur "Versi".
+- Bila dikeluarkan, nota dijana daripada kerja yang siap ikut jenis dan boleh diubah. Kerja belum siap dipindah ke versi lain.
+- Versi yang sudah keluar dikunci sehingga dibuka semula. Orang yang buat atau minta kerja di dalamnya dapat satu alert.
 
 ## Jejak masa
 

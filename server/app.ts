@@ -10,6 +10,7 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { releaseRoutes } from './releases.ts'
 import { sprintRoutes } from './sprints.ts'
 import { timeRoutes } from './time.ts'
 import { order, viewRoutes, where } from './views.ts'
@@ -37,7 +38,7 @@ const id = z.number().int().positive()
 const date = z.iso.date().nullable()
 const itemPatch = z.object({
   title: z.string().trim().min(1, 'Tajuk wajib diisi').max(300), description: z.string().max(50000), type: z.string().max(80),
-  priority: z.number().int().min(0).max(3), assignee_id: id.nullable(), parent_id: id.nullable(), sprint_id: id.nullable(),
+  priority: z.number().int().min(0).max(3), assignee_id: id.nullable(), parent_id: id.nullable(), sprint_id: id.nullable(), release_id: id.nullable(),
   start_date: date, due_date: date, points: z.number().min(0).max(1000).nullable(), estimate: z.number().int().min(1).max(MAX_ESTIMATE, 'Anggaran terlalu besar').nullable(), labels: z.array(z.string().trim().min(1).max(40)).max(20),
   vals: z.record(z.string(), z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])), blocked: z.string().trim().max(300).nullable(),
   rank: z.number(), status_id: id,
@@ -53,7 +54,7 @@ const num = (c: Context, k = 'id') => { const n = Number(c.req.param(k)); return
 export const visible = (u: User) => `(p.org_id=${+u.org_id} AND (${u.role === 'admin'} OR p.visibility='org' OR p.lead_id=${+u.id} OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=${+u.id})))`
 // Alert hanya dipaparkan selagi orang itu masih ada akses, atau ia keputusan untuk permohonannya sendiri.
 export const noticeAccess = (u: User, me: string) => ({ open: `(i.id IS NOT NULL AND ${visible(u)})`, sql: `(n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=${me}))` })
-const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name,
+const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name, (SELECT v.name FROM releases v WHERE v.id=i.release_id) release_name,
   (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id) kids, (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id AND k.done_at IS NOT NULL) kids_done,
   (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT coalesce(sum(k.mins),0)::int FROM worklogs k WHERE k.item_id=i.id) spent, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
   (SELECT string_agg(p.key||'-'||k.num,', ' ORDER BY k.num) FROM links l JOIN items k ON k.id=l.from_id WHERE l.to_id=i.id AND k.done_at IS NULL) waiting
@@ -177,6 +178,11 @@ async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof ite
   let who: any
   if (b.assignee_id) who = (await people(db, p)).find(x => x.id === b.assignee_id) ?? fail(400, 'Orang ini tiada akses ke project')
   if (b.sprint_id && !(await db.q(`SELECT 1 FROM sprints WHERE id=$1 AND project_id=$2 AND state<>'closed'`, [b.sprint_id, p.id])).length) fail(400, 'Sprint tidak sah')
+  let ver: any
+  if (b.release_id !== undefined && b.release_id !== i.release_id) {
+    const l = await db.q('SELECT * FROM releases WHERE project_id=$1 AND id=ANY($2::int[]) FOR SHARE', [p.id, [b.release_id, i.release_id].filter(Boolean)]); ver = l.find(x => x.id === b.release_id)
+    if (b.release_id && !ver) fail(400, 'Versi tidak sah'); if (l.some(x => x.released_on)) fail(400, 'Versi ini sudah keluar. Buka semula untuk mengubah kerjanya.')
+  }
   if (b.parent_id) {
     const [par] = await db.q('SELECT parent_id FROM items WHERE id=$1 AND project_id=$2', [b.parent_id, p.id])
     if (!par || par.parent_id || b.parent_id === i.id || (i.id && i.kids)) fail(400, 'Induk tidak sah. Subtask hanya boleh satu aras.')
@@ -194,7 +200,7 @@ async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof ite
       title: () => 'tukar tajuk', description: () => 'kemas kini penerangan', type: () => `tukar jenis ke ${b.type}`, priority: () => `tukar keutamaan ke ${PRIORITIES[b.priority!]}`,
       assignee_id: () => who ? `tugaskan kepada ${who.name}` : 'buang penerima tugas', due_date: () => b.due_date ? `tetapkan tarikh siap ${b.due_date}` : 'buang tarikh siap',
       start_date: () => b.start_date ? `tetapkan tarikh mula ${b.start_date}` : 'buang tarikh mula', blocked: () => b.blocked ? `tandakan tersekat: ${b.blocked}` : 'tanda tidak lagi tersekat',
-      vals: () => 'kemas kini maklumat', labels: () => 'tukar label', sprint_id: () => b.sprint_id ? 'masukkan ke sprint' : 'pindah ke backlog', points: () => `tetapkan anggaran ${b.points ?? 'kosong'}`, estimate: () => b.estimate ? `tetapkan anggaran masa ${clock(b.estimate)}` : 'buang anggaran masa', parent_id: () => 'tukar induk',
+      vals: () => 'kemas kini maklumat', labels: () => 'tukar label', sprint_id: () => b.sprint_id ? 'masukkan ke sprint' : 'pindah ke backlog', release_id: () => ver ? `masukkan ke versi ${ver.name}` : 'keluarkan daripada versi', points: () => `tetapkan anggaran ${b.points ?? 'kosong'}`, estimate: () => b.estimate ? `tetapkan anggaran masa ${clock(b.estimate)}` : 'buang anggaran masa', parent_id: () => 'tukar induk',
     }
     for (const k of keys) if (says[k] && (k === 'vals' || k === 'labels' || set[k] !== i[k])) await log(db, i.id, u.id, says[k]())
     if (who && who.id !== i.assignee_id) { await follow(db, i.id, who.id); const job = { id: i.id, text: `Ditugaskan kepada anda: ${i.code} ${b.title ?? i.title}` }; if (quiet) quiet.set(who.id, [...quiet.get(who.id) ?? [], job]); else await notify(db, u, [who.id], i.id, 'assigned', job.text) }
@@ -416,7 +422,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const u = c.get('user'), p = await project(db, u, num(c))
     const [statuses, fields, sprints, rules, members] = [await db.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), await db.q('SELECT * FROM fields WHERE project_id=$1 ORDER BY position', [p.id]),
       await db.q('SELECT * FROM sprints WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT * FROM rules WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT user_id FROM project_members WHERE project_id=$1', [p.id])]
-    return c.json({ ...p, statuses, fields, sprints, rules, member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
+    return c.json({ ...p, statuses, fields, sprints, releases: await db.q('SELECT id,name,about,due_date,released_on,notes FROM releases WHERE project_id=$1 ORDER BY released_on NULLS LAST,due_date NULLS LAST,id', [p.id]), rules, member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
   })
   const list = z.array(z.string().trim().min(1).max(40)).min(1).max(20)
   app.patch('/api/projects/:id', async c => {
@@ -495,6 +501,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
   sprintRoutes(app, { db, fail, body, num, project, calendar })
+  releaseRoutes(app, { db, fail, body, num, project, people })
 
   // Kerja
   app.get('/api/projects/:id/items', async c => { const p = await project(db, c.get('user'), num(c)); return c.json(await db.q(`${ITEM} WHERE i.project_id=$1 ORDER BY i.rank,i.id`, [p.id])) })
@@ -518,7 +525,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     if (p.archived) fail(400, 'Project ini sudah diarkibkan')
     const day = z.iso.date(), b = await body(c, z.object({
       fields: z.array(z.object({ name, kind: z.enum(['text', 'number', 'date']) })).max(20).default([]), options: z.array(z.object({ field_id: id, values: z.array(z.string().trim().min(1).max(60)).max(50) })).max(50).default([]),
-      rows: z.array(itemPatch.pick({ title: true, description: true, type: true, status_id: true, priority: true, assignee_id: true, start_date: true, due_date: true, points: true, estimate: true, labels: true, blocked: true, sprint_id: true, vals: true }).required({ title: true }).extend({ created: day.optional(), done: day.optional(), parent: z.number().int().min(0).optional() })).min(1, 'Tiada kerja untuk diimport').max(MAX_IMPORT),
+      rows: z.array(itemPatch.pick({ title: true, description: true, type: true, status_id: true, priority: true, assignee_id: true, start_date: true, due_date: true, points: true, estimate: true, labels: true, blocked: true, sprint_id: true, release_id: true, vals: true }).required({ title: true }).extend({ created: day.optional(), done: day.optional(), parent: z.number().int().min(0).optional() })).min(1, 'Tiada kerja untuk diimport').max(MAX_IMPORT),
     }))
     if (!boss && (b.fields.length || b.options.length)) fail(403, 'Hanya admin atau ketua project boleh ubah setting')
     return c.json(await db.tx(async t => {
@@ -528,23 +535,23 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
         const all = [...new Set([...f.options, ...o.values])]; if (all.length > 50) fail(400, 'Satu field boleh ada 50 pilihan sahaja'); await t.q('UPDATE fields SET options=$1 WHERE id=$2', [JSON.stringify(all), o.field_id])
       }
       const made: number[] = []; for (const f of b.fields) made.push((await t.q('INSERT INTO fields(project_id,name,kind,options,required,position) SELECT $1::int,$2,$3,$4,false,coalesce(max(position),-1)+1 FROM fields WHERE project_id=$1::int RETURNING id', [p.id, f.name, f.kind, '[]']))[0].id)
-      const st = await t.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), who = new Set((await people(t, p)).filter(x => x.role !== 'viewer').map(x => x.id)), sp = new Set((await t.q(`SELECT id FROM sprints WHERE project_id=$1 AND state<>'closed'`, [p.id])).map(x => x.id)), fields = await t.q('SELECT * FROM fields WHERE project_id=$1', [p.id])
+      const st = await t.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), who = new Set((await people(t, p)).filter(x => x.role !== 'viewer').map(x => x.id)), sp = new Set((await t.q(`SELECT id FROM sprints WHERE project_id=$1 AND state<>'closed'`, [p.id])).map(x => x.id)), vers = new Set((await t.q('SELECT id FROM releases WHERE project_id=$1 AND released_on IS NULL FOR SHARE', [p.id])).map(x => x.id)), fields = await t.q('SELECT * FROM fields WHERE project_id=$1', [p.id])
       // Tanpa hak ketua, import tidak boleh jadi jalan pintas melepasi kelulusan atau aliran kerja.
       const strict = !boss && st.some(s => s.needs_approval || s.next_ids), jobs = new Map<number, any[]>(), bad = (k: number, m: string): never => fail(400, `Baris ${k + 1}: ${m}`)
       const rows = b.rows.map((r, k) => {
         const s = r.status_id === undefined ? st[0] : st.find(x => x.id === r.status_id) ?? bad(k, 'Status tidak sah')
         if (strict && s.id !== st[0].id) bad(k, 'Status perlu bermula dari awal kerana project ini ada aliran kelulusan')
-        if (r.type !== undefined && !p.types.includes(r.type)) bad(k, 'Jenis tidak sah'); if (r.assignee_id && !who.has(r.assignee_id)) bad(k, 'Orang ini tiada akses ke project'); if (r.sprint_id && !sp.has(r.sprint_id)) bad(k, 'Sprint tidak sah')
+        if (r.type !== undefined && !p.types.includes(r.type)) bad(k, 'Jenis tidak sah'); if (r.assignee_id && !who.has(r.assignee_id)) bad(k, 'Orang ini tiada akses ke project'); if (r.sprint_id && !sp.has(r.sprint_id)) bad(k, 'Sprint tidak sah'); if (r.release_id && !vers.has(r.release_id)) bad(k, 'Versi tidak sah')
         if (r.start_date && r.due_date && r.start_date > r.due_date) bad(k, 'Tarikh mula mesti sebelum tarikh siap')
         if (r.parent !== undefined && (r.parent >= n || r.parent === k || b.rows[r.parent].parent !== undefined)) bad(k, 'Induk tidak sah. Subtask hanya boleh satu aras.')
         const vals: Record<string, any> = {}; for (const [q, v] of Object.entries(r.vals ?? {})) vals[/^n\d+$/.test(q) ? made[+q.slice(1)] ?? bad(k, 'Field tidak sah') : q] = v
         const m = fieldError(fields, vals, !boss); if (m) bad(k, m)
-        return { k, num: first + k, title: r.title, description: r.description ?? '', type: r.type ?? p.types[0], status_id: s.id, priority: r.priority ?? 1, assignee_id: r.assignee_id ?? null, start_date: r.start_date ?? null, due_date: r.due_date ?? null, points: r.points ?? null, estimate: r.estimate ?? null, labels: [...new Set(r.labels ?? [])], blocked: r.blocked || null, sprint_id: r.sprint_id ?? null, vals: cleanValues(fields, vals), created: r.created ?? null, done: r.done ?? null, is_done: s.category === 'done', parent: r.parent ?? null }
+        return { k, num: first + k, title: r.title, description: r.description ?? '', type: r.type ?? p.types[0], status_id: s.id, priority: r.priority ?? 1, assignee_id: r.assignee_id ?? null, start_date: r.start_date ?? null, due_date: r.due_date ?? null, points: r.points ?? null, estimate: r.estimate ?? null, labels: [...new Set(r.labels ?? [])], blocked: r.blocked || null, sprint_id: r.sprint_id ?? null, release_id: r.release_id ?? null, vals: cleanValues(fields, vals), created: r.created ?? null, done: r.done ?? null, is_done: s.category === 'done', parent: r.parent ?? null }
       })
       const [{ id: batch }] = await t.q('INSERT INTO imports(project_id,user_id,fields) VALUES($1,$2,$3) RETURNING id', [p.id, u.id, JSON.stringify(made)]), noon = (k: string) => `least(now(),(x.${k}+time '12:00') AT TIME ZONE '${TZ}')`
-      const got = await t.q(`INSERT INTO items(project_id,num,title,description,type,status_id,priority,assignee_id,reporter_id,sprint_id,start_date,due_date,points,estimate,labels,vals,blocked,rank,created_at,updated_at,done_at,import_id)
-        SELECT $1::int,x.num,x.title,x.description,x.type,x.status_id,x.priority,x.assignee_id,$2::int,x.sprint_id,x.start_date,x.due_date,x.points,x.estimate,x.labels,x.vals,x.blocked,x.num,coalesce(${noon('created')},now()),now(),CASE WHEN x.is_done THEN coalesce(${noon('done')},now()) END,$3::int
-        FROM jsonb_to_recordset($4::jsonb) x(num int,title text,description text,type text,status_id int,priority int,assignee_id int,sprint_id int,start_date date,due_date date,points float8,estimate int,labels jsonb,vals jsonb,blocked text,created date,done date,is_done boolean) RETURNING id,num`, [p.id, u.id, batch, JSON.stringify(rows)])
+      const got = await t.q(`INSERT INTO items(project_id,num,title,description,type,status_id,priority,assignee_id,reporter_id,sprint_id,release_id,start_date,due_date,points,estimate,labels,vals,blocked,rank,created_at,updated_at,done_at,import_id)
+        SELECT $1::int,x.num,x.title,x.description,x.type,x.status_id,x.priority,x.assignee_id,$2::int,x.sprint_id,x.release_id,x.start_date,x.due_date,x.points,x.estimate,x.labels,x.vals,x.blocked,x.num,coalesce(${noon('created')},now()),now(),CASE WHEN x.is_done THEN coalesce(${noon('done')},now()) END,$3::int
+        FROM jsonb_to_recordset($4::jsonb) x(num int,title text,description text,type text,status_id int,priority int,assignee_id int,sprint_id int,release_id int,start_date date,due_date date,points float8,estimate int,labels jsonb,vals jsonb,blocked text,created date,done date,is_done boolean) RETURNING id,num`, [p.id, u.id, batch, JSON.stringify(rows)])
       const at = new Map<number, number>(got.map(x => [x.num - first, x.id])), kids = rows.filter(r => r.parent !== null).map(r => ({ id: at.get(r.k), up: at.get(r.parent!) }))
       if (kids.length) await t.q('UPDATE items i SET parent_id=x.up FROM jsonb_to_recordset($1::jsonb) x(id int,up int) WHERE i.id=x.id', [JSON.stringify(kids)])
       await t.q('INSERT INTO followers SELECT id,$2::int FROM items WHERE import_id=$1 UNION SELECT id,assignee_id FROM items WHERE import_id=$1 AND assignee_id IS NOT NULL', [batch, u.id])

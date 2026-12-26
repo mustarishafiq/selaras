@@ -2,9 +2,9 @@
 import { serial, type Cell } from './sheet.ts'
 import { MAX_ESTIMATE, parseTime } from './time.ts'
 export const MAX_IMPORT = 2000
-export type Target = '' | 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'type' | 'start' | 'due' | 'points' | 'estimate' | 'labels' | 'blocked' | 'code' | 'parent' | 'sprint' | 'created' | 'done' | 'new' | `f${number}`
+export type Target = '' | 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'type' | 'start' | 'due' | 'points' | 'estimate' | 'labels' | 'blocked' | 'code' | 'parent' | 'sprint' | 'release' | 'created' | 'done' | 'new' | `f${number}`
 export type Order = 'dmy' | 'mdy'
-type P = { types: string[]; statuses: { id: number; name: string; category: string; needs_approval: boolean; next_ids: number[] | null }[]; fields: { id: number; name: string; kind: string; options: string[]; required: boolean }[]; sprints: { id: number; name: string; state: string }[]; can_manage: boolean; modules: string[] }
+type P = { types: string[]; statuses: { id: number; name: string; category: string; needs_approval: boolean; next_ids: number[] | null }[]; fields: { id: number; name: string; kind: string; options: string[]; required: boolean }[]; sprints: { id: number; name: string; state: string }[]; releases: { id: number; name: string; released_on: string | null }[]; can_manage: boolean; modules: string[] }
 type Person = { id: number; name: string; email?: string }
 const norm = (s: unknown) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const WORDS: [Target, string][] = [
@@ -12,7 +12,7 @@ const WORDS: [Target, string][] = [
   ['status', 'status|state|column|list|keadaan|progress|peringkat|stage|list name'], ['assignee', 'penerima tugas|assignee|assigned to|assign to|owner|pic|person in charge|penanggungjawab|pegawai|staff|assignees|responsible|ditugaskan kepada|orang|assignee name|assignee email'],
   ['priority', 'keutamaan|priority|urgency|prioriti'], ['type', 'jenis|issue type|type|kategori kerja|jenis kerja'], ['start', 'tarikh mula|start date|start|mula|planned start|bermula'],
   ['due', 'tarikh siap|due date|due|deadline|tarikh akhir|end date|end|target date|tarikh tamat|tarikh target|due on|planned end|tamat'], ['points', 'point|points|story points|story point estimate|custom field story points|estimate|anggaran|mata'], ['estimate', 'anggaran jam|anggaran masa|estimate hours|estimate h|estimated hours|time estimate|jam anggaran'],
-  ['labels', 'label|labels|tag|tags'], ['blocked', 'tersekat|blocked|sebab tersekat|blocked reason'], ['code', 'kod|code|issue key|key|id|task id|issue id|no|bil|no rujukan'], ['parent', 'induk|parent|parent key|parent id|parent task|epic link|kerja utama'], ['sprint', 'sprint'],
+  ['labels', 'label|labels|tag|tags'], ['blocked', 'tersekat|blocked|sebab tersekat|blocked reason'], ['code', 'kod|code|issue key|key|id|task id|issue id|no|bil|no rujukan'], ['parent', 'induk|parent|parent key|parent id|parent task|epic link|kerja utama'], ['sprint', 'sprint'], ['release', 'versi|version|release|fix version|fix versions|fix version s|versi release|keluaran|milestone'],
   ['created', 'dibuat|created|created at|created date|tarikh dibuat|date created|tarikh terima'], ['done', 'disiapkan|resolved|completed at|completed date|completed|tarikh disiapkan|date closed|closed date|resolution date'],
 ]
 const word = new Map(WORDS.flatMap(([t, s]) => s.split('|').map((w): [string, Target] => [w, t])))
@@ -26,7 +26,7 @@ export function findHeader(rows: Cell[][]) {
 }
 export const headers = (rows: Cell[][], at: number) => { const w = Math.max(0, ...rows.slice(0, 500).map(r => r.length)); return Array.from({ length: w }, (_, c) => at < 0 ? '' : String(rows[at][c] ?? '').trim()) }
 export function guess(head: string[], body: Cell[][], p: P): Target[] {
-  const used = new Set<Target>(), out: Target[] = head.map(() => ''), put = (c: number, t: Target) => { if (used.has(t) && !['labels', 'sprint'].includes(t)) return; if (t === 'sprint' && !p.modules.includes('sprint')) return; used.add(t); out[c] = t }
+  const used = new Set<Target>(), out: Target[] = head.map(() => ''), put = (c: number, t: Target) => { if (used.has(t) && !['labels', 'sprint'].includes(t)) return; if ((t === 'sprint' || t === 'release') && !p.modules.includes(t)) return; used.add(t); out[c] = t }
   head.forEach((h, c) => { const f = p.fields.find(f => norm(f.name) === norm(h)); if (h && f) put(c, `f${f.id}`) })
   head.forEach((h, c) => { const t = word.get(norm(h)); if (t && !out[c]) put(c, t) })
   if (!used.has('title')) { // lajur teks yang paling panjang dan pelbagai
@@ -68,10 +68,10 @@ export function guessPerson(v: string, people: Person[]): number | null {
 }
 export type Setup = { map: Target[]; order: Record<number, Order>; status: Record<string, number>; person: Record<string, number | null>; skipSame: boolean }
 export type Note = { k: string; n: number; a?: string }
-export type Row = { title: string; line: number; description?: string; type?: string; status_id?: number; priority?: number; assignee_id?: number | null; start_date?: string | null; due_date?: string | null; points?: number; estimate?: number; labels?: string[]; blocked?: string; sprint_id?: number; created?: string; done?: string; parent?: number; vals: Record<string, any> }
+export type Row = { title: string; line: number; description?: string; type?: string; status_id?: number; priority?: number; assignee_id?: number | null; start_date?: string | null; due_date?: string | null; points?: number; estimate?: number; labels?: string[]; blocked?: string; sprint_id?: number; release_id?: number; created?: string; done?: string; parent?: number; vals: Record<string, any> }
 export function build(head: string[], body: Cell[][], p: P, s: Setup, have: Set<string>, prios: readonly string[], today: string) {
   const notes = new Map<string, Note>(), note = (k: string, a?: string, n = 1) => { const id = k + '|' + (a ?? ''), x = notes.get(id); if (x) x.n += n; else notes.set(id, { k, n, a }) }
-  const rows: Row[] = [], ids = new Map<string, number>(), asks: [Row, string][] = [], options = new Map<number, Set<string>>(), type = new Map(p.types.map(t => [norm(t), t])), spr = new Map(p.sprints.filter(x => x.state !== 'closed').map(x => [norm(x.name), x.id])), made = s.map.flatMap((t, c) => t === 'new' ? [c] : [])
+  const rows: Row[] = [], ids = new Map<string, number>(), asks: [Row, string][] = [], options = new Map<number, Set<string>>(), type = new Map(p.types.map(t => [norm(t), t])), spr = new Map(p.sprints.filter(x => x.state !== 'closed').map(x => [norm(x.name), x.id])), ver = new Map(p.releases.filter(x => !x.released_on).map(x => [norm(x.name), x.id])), made = s.map.flatMap((t, c) => t === 'new' ? [c] : [])
   let same = 0
   body.forEach((r, y) => {
     const cell = (c: number) => { const v = r[c] ?? null; return typeof v === 'string' ? v.trim().replace(/^'(?=[=+\-@])/, '') : v }, o: Row = { title: '', line: y, vals: {} }; let up = ''
@@ -90,6 +90,7 @@ export function build(head: string[], body: Cell[][], p: P, s: Setup, have: Set<
       else if (t === 'labels') o.labels = [...new Set([...o.labels ?? [], ...txt.split(/[,;\n]/).map(x => x.trim().slice(0, 40)).filter(Boolean)])].slice(0, 20)
       else if (t === 'blocked') { if (bool(v) !== false) o.blocked = txt.slice(0, 300) }
       else if (t === 'sprint') { const x = spr.get(norm(v)); if (x) o.sprint_id = x; else note('sprint', txt) }
+      else if (t === 'release') { const x = ver.get(norm(txt)); if (x) o.release_id = x; else note('release', txt) }
       else if (t === 'parent') up = key(v)
       else if (t === 'new') { const k = kindOf(body.map(b => b[c] ?? null)), x = k === 'number' ? number(v) : k === 'date' ? date(v, s.order[c]) : txt.slice(0, 2000); if (x !== null) o.vals['n' + made.indexOf(c)] = x }
       else if (t !== 'code') {

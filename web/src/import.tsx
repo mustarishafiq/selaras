@@ -11,7 +11,7 @@ import { Badge } from './files.tsx'
 import { template } from './export.ts'
 
 const MAX_FILE = 20
-const NAMES: [Target, string][] = [['title', 'Tajuk'], ['description', 'Penerangan'], ['status', 'Status'], ['assignee', 'Penerima tugas'], ['priority', 'Keutamaan'], ['type', 'Jenis'], ['start', 'Tarikh mula'], ['due', 'Tarikh siap'], ['points', 'Point'], ['estimate', 'Anggaran (jam)'], ['labels', 'Label'], ['sprint', 'Sprint'], ['blocked', 'Tersekat'], ['code', 'Kod asal'], ['parent', 'Induk'], ['created', 'Tarikh dibuat'], ['done', 'Tarikh disiapkan']]
+const NAMES: [Target, string][] = [['title', 'Tajuk'], ['description', 'Penerangan'], ['status', 'Status'], ['assignee', 'Penerima tugas'], ['priority', 'Keutamaan'], ['type', 'Jenis'], ['start', 'Tarikh mula'], ['due', 'Tarikh siap'], ['points', 'Point'], ['estimate', 'Anggaran (jam)'], ['labels', 'Label'], ['sprint', 'Sprint'], ['release', 'Versi'], ['blocked', 'Tersekat'], ['code', 'Kod asal'], ['parent', 'Induk'], ['created', 'Tarikh dibuat'], ['done', 'Tarikh disiapkan']]
 const MANY = ['', 'new', 'labels', 'description', 'sprint']
 type Book = { name: string; sheets: SheetData[] }
 // Teks yang disalin dari Excel dipisah dengan tab. Tanpa tab, setiap baris ialah satu kerja kecuali ia jelas CSV.
@@ -20,7 +20,7 @@ const paste = (s: string): Cell[][] => {
   const r = parseCsv(s), w = r[0]?.length ?? 0
   return w > 1 && findHeader(r) === 0 && r.every(x => x.length === w) && guessable(r[0]) ? r : s.split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, MAX_ROWS).map(x => [x])
 }
-const guessable = (r: Cell[]) => guess(r.map(String), [], { types: [], statuses: [], fields: [], sprints: [], can_manage: false, modules: [] }).includes('title')
+const guessable = (r: Cell[]) => guess(r.map(String), [], { types: [], statuses: [], fields: [], sprints: [], releases: [], can_manage: false, modules: [] }).includes('title')
 
 export function Import({ p, items, onClose }: { p: any; items: any[]; onClose: () => void }) {
   const { data: ms = [] } = useGet('/members'), [step, setStep] = useState(0), [book, setBook] = useState<Book | null>(null), [sheet, setSheet] = useState(0), [at, setAt] = useState(0), [map, setMap] = useState<Target[]>([]), [order, setOrder] = useState<Record<number, Order>>({})
@@ -55,7 +55,7 @@ export function Import({ p, items, onClose }: { p: any; items: any[]; onClose: (
       <ul className="im-cols">{head.map((h, c) => { const v = col(c).filter(x => x !== null && String(x).trim()), t = map[c], isDate = ['start', 'due', 'created', 'done'].includes(t) || p.fields.some((f: any) => 'f' + f.id === t && f.kind === 'date'), show = (x: Cell) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x) ? `${short(x)} ${x.slice(0, 4)}` : typeof x === 'boolean' ? x ? T('Ya') : T('Tidak') : String(x)
         if (!v.length && !t) return null
         return <li key={c} className={t ? '' : 'off'}><div><b>{h || T('Lajur {0}', c + 1)}</b><small>{[...new Set(v.slice(0, 40).map(show))].slice(0, 3).join(', ') || T('Kosong')}</small></div><ArrowRight size={18} /><div>
-          <select aria-label={T('Padankan {0}', h || T('Lajur {0}', c + 1))} value={t} onChange={e => { const x = e.target.value as Target; setMap(map.map((m, k) => k === c ? x : m === x && !MANY.includes(x) ? '' : m)) }}><option value="">{T('Jangan import')}</option><optgroup label={T('Maklumat kerja')}>{NAMES.filter(([k]) => k !== 'sprint' || p.modules.includes('sprint')).map(([k, l]) => <option key={k} value={k}>{T(l)}</option>)}</optgroup>{(p.fields.length > 0 || p.can_manage) && <optgroup label={T('Field project')}>{p.fields.map((f: any) => <option key={f.id} value={'f' + f.id}>{f.name}</option>)}{p.can_manage && <option value="new">{T('Buat field baru: {0}', h || T('Lajur {0}', c + 1))}</option>}</optgroup>}</select>
+          <select aria-label={T('Padankan {0}', h || T('Lajur {0}', c + 1))} value={t} onChange={e => { const x = e.target.value as Target; setMap(map.map((m, k) => k === c ? x : m === x && !MANY.includes(x) ? '' : m)) }}><option value="">{T('Jangan import')}</option><optgroup label={T('Maklumat kerja')}>{NAMES.filter(([k]) => (k !== 'sprint' && k !== 'release') || p.modules.includes(k)).map(([k, l]) => <option key={k} value={k}>{T(l)}</option>)}</optgroup>{(p.fields.length > 0 || p.can_manage) && <optgroup label={T('Field project')}>{p.fields.map((f: any) => <option key={f.id} value={'f' + f.id}>{f.name}</option>)}{p.can_manage && <option value="new">{T('Buat field baru: {0}', h || T('Lajur {0}', c + 1))}</option>}</optgroup>}</select>
           {isDate && dateOrder(v).unsure && <div className="im-order"><div className="seg-btn" role="group" aria-label={T('Susunan tarikh')}>{(['dmy', 'mdy'] as const).map(o => <button type="button" key={o} aria-pressed={order[c] === o} onClick={() => setOrder({ ...order, [c]: o })}>{o === 'dmy' ? T('Hari/bulan') : T('Bulan/hari')}</button>)}</div><small>{(() => { const x = String(v.find(x => typeof x === 'string' && /^\s*\d{1,2}[-/.]\d/.test(x))), y = date(x, order[c]); return `${x} = ${y ? `${short(y)} ${y.slice(0, 4)}` : '?'}` })()}</small></div>}</div></li> })}</ul>
       <SheetFoot back={<button type="button" className="btn ghost back" onClick={() => setStep(0)}>{T('Kembali')}</button>}><button className="btn" disabled={!title} onClick={() => setStep(2)}>{T('Semak kerja')}</button></SheetFoot></> : out && <>
       <div className="im-sum"><strong>{out.rows.length}</strong><span>{T('kerja akan masuk ke {0}', p.name)}</span></div>
@@ -71,7 +71,7 @@ export function Import({ p, items, onClose }: { p: any; items: any[]; onClose: (
 }
 const say = (k: string, n: number, a = ''): string => ({
   date: () => T('{0} tarikh dalam "{1}" tak dapat dibaca, jadi dikosongkan', n, a), number: () => T('{0} nombor dalam "{1}" tak dapat dibaca, jadi dikosongkan', n, a), field: () => T('{0} nilai "{1}" tidak sah, jadi dikosongkan', n, a), need: () => T('{0} kerja tiada "{1}", iaitu field wajib', n, a),
-  person: () => T('{0} kerja untuk "{1}" akan masuk tanpa penerima', n, a), priority: () => T('{0} kerja: keutamaan "{1}" tidak dikenali, jadi Biasa', n, a), type: () => T('{0} kerja: jenis "{1}" tiada dalam project ini', n, a), sprint: () => T('{0} kerja: sprint "{1}" tiada atau sudah tutup', n, a),
+  person: () => T('{0} kerja untuk "{1}" akan masuk tanpa penerima', n, a), priority: () => T('{0} kerja: keutamaan "{1}" tidak dikenali, jadi Biasa', n, a), type: () => T('{0} kerja: jenis "{1}" tiada dalam project ini', n, a), release: () => T('{0} kerja: versi "{1}" tiada atau sudah keluar', n, a), sprint: () => T('{0} kerja: sprint "{1}" tiada atau sudah tutup', n, a),
   blank: () => T('{0} baris tanpa tajuk dilangkau', n), swap: () => T('{0} kerja: tarikh mula selepas tarikh siap, jadi tarikh mula dikosongkan', n), long: () => T('{0} tajuk terlalu panjang dan dipotong', n), max: () => T('{0} baris tidak masuk. Had {1} kerja sekali import.', n, MAX_IMPORT), parent: () => T('{0} kerja: induk tiada dalam fail ini', n), deep: () => T('{0} subtask berada lebih satu aras, jadi masuk sebagai kerja biasa', n),
 } as Record<string, () => string>)[k]?.() ?? k
 

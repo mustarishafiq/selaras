@@ -62,8 +62,13 @@ await db.tx(async t => {
     if (k % 6 !== 5) await t.q('UPDATE items SET estimate=$2 WHERE id=$1', [i.id, [480, 960, 240, 360, 720][k % 5]])
     if (i.category !== 'todo') for (let n = 0; n < 14; n++) { const day = addDays(d, -n), w = new Date(day).getUTCDay(); if (w && w < 6 && (n + k) % 3 === 0) await t.q('INSERT INTO worklogs(item_id,user_id,day,mins,note) VALUES($1,$2,$3,$4,$5)', [i.id, i.assignee_id, day, [90, 150, 60, 210, 45][(n + k) % 5], n % 4 ? '' : 'Semak dengan team']) }
   }
+  const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0]
+  // Versi contoh: dua sudah keluar, satu hampir siap, satu dirancang.
+  const web = await pid('WEB'), ver = async (name: string, about: string, due: number, out: number | null, w: string, notes = '') => { const [r] = await t.q('INSERT INTO releases(project_id,name,about,due_date,released_on,notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [web.id, name, about, addDays(d, due), out === null ? null : addDays(d, out), notes]); await t.q(`UPDATE items SET release_id=$1 WHERE project_id=$2 AND ${w}`, [r.id, web.id]); return r.id }
+  for (const [name, about, sp, out] of [['1.0', 'Laman baru yang pertama', 1, -35], ['1.1', 'Katalog produk', 2, -21]] as const) { const l = await t.q(`SELECT i.title,p.key||'-'||i.num code FROM items i JOIN projects p ON p.id=i.project_id JOIN sprints s ON s.id=i.sprint_id WHERE s.project_id=$1 AND s.name=$2 AND i.done_at IS NOT NULL ORDER BY i.num`, [web.id, `Sprint ${sp}`]); await ver(name, about, out, out, `done_at<now() AND sprint_id=(SELECT id FROM sprints WHERE project_id=$2 AND name='Sprint ${sp}')`, l.map(x => `- ${x.title} (${x.code})`).join('\n')) }
+  await ver('1.2', 'Troli, bayaran dan checkout stabil', 9, null, `(num IN(2,3,6) OR sprint_id=(SELECT id FROM sprints WHERE project_id=$2 AND name='Sprint 3'))`); await ver('1.3', 'Login lebih mudah', 30, null, 'num IN(4,5)')
   // Contoh tapisan: satu dikongsi, satu milik Aina.
-  const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0], hr = await pid('HR'), fin = await pid('FIN')
+  const hr = await pid('HR'), fin = await pid('FIN')
   for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {
     const [v] = await t.q('INSERT INTO views(org_id,user_id,name,color,query,shared) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [hr.org_id, aina.id, name, color, JSON.stringify(query), shared]); await t.q('INSERT INTO view_pins VALUES($1,$2)', [v.id, aina.id])
   }

@@ -399,3 +399,15 @@ test('laporan sprint: sejarah penuh, tutup, velocity, hak dan alert', async () =
   const v = await admin('GET', `/projects/${p.id}/velocity`); assert.deepEqual([v.sprints.map((s: any) => [s.name, s.points.committed, s.points.done]), v.backlog.points], [[['A', 9, 3]], 1])
   await admin('DELETE', `${url}/${b.id}`); assert.equal((await admin('GET', `/items/${y.id}`)).sprint_id, null); await db.q('DELETE FROM projects WHERE id=$1', [p.id])
 })
+test('versi: kumpul, keluarkan, nota, kunci, hak dan alert', async () => {
+  const p = await mk('it', 'REL'), url = `/projects/${p.id}/releases`, V = (name: string, due_date: string | null = null, st = 200) => admin('POST', url, { name, about: '', due_date }, st), add = (title: string, o: any = {}) => admin('POST', `/projects/${p.id}/items`, { title, ...o }), t = today(), done = p.statuses.find((s: any) => s.category === 'done').id
+  const a = (await V('1.0', addDays(t, -1))).id, b = (await V('1.1')).id; await V('1.0', null, 409); const x = await add('X', { release_id: a }), y = await add('Y'), z = await add('Z')
+  assert.equal((await admin('POST', `${url}/${a}/items`, { ids: [x.id, y.id] })).n, 1); await outsider('POST', `${url}/${a}/items`, { ids: [z.id] }, 404); await outsider('PATCH', `${url}/${a}`, { name: 'q' }, 404)
+  await runAlerts(db); await runAlerts(db); const late = (await admin('GET', '/notifications')).filter((n: any) => n.kind === 'release' && n.link === `/p/${p.id}/release?versi=${a}`); assert.equal(late.length, 1)
+  const go = { date: t, notes: '- X', to: b }; await admin('POST', `${url}/${a}/release`, go, 400); await db.q('UPDATE items SET status_id=$1,done_at=now() WHERE id=$2', [done, x.id])
+  await admin('POST', `${url}/${a}/release`, { ...go, date: addDays(t, 1) }, 400); await admin('POST', `${url}/${a}/release`, { ...go, to: a }, 400); assert.equal((await admin('POST', `${url}/${a}/release`, go)).moved, 1)
+  assert.deepEqual([(await admin('GET', `/items/${x.id}`)).release_name, (await admin('GET', `/items/${y.id}`)).release_name], ['1.0', '1.1']); assert.equal((await admin('GET', `/projects/${p.id}`)).releases.find((r: any) => r.id === a).notes, '- X')
+  await admin('PATCH', `/items/${x.id}`, { release_id: null }, 400); await admin('PATCH', `/items/${z.id}`, { release_id: a }, 400); assert.equal((await admin('POST', `${url}/${b}/items`, { ids: [x.id, z.id] })).n, 1); await admin('POST', `${url}/${a}/items`, { ids: [z.id] }, 400); await admin('DELETE', `${url}/${a}`, undefined, 400); await admin('POST', `${url}/${a}/release`, go, 400)
+  assert.ok((await admin('GET', '/search?q=1.1')).some((i: any) => i.id === z.id)); await admin('POST', `${url}/${a}/reopen`); await admin('DELETE', `${url}/${a}`); assert.equal((await admin('GET', `/items/${x.id}`)).release_id, null)
+  const q = await mk('it', 'RE2'); const other = await admin('POST', `/projects/${q.id}/items`, { title: 'lain' }); await admin('PATCH', `/items/${other.id}`, { release_id: b }, 400); assert.equal((await admin('POST', `${url}/${b}/items`, { ids: [other.id] })).n, 0); for (const k of [p, q]) await db.q('DELETE FROM projects WHERE id=$1', [k.id])
+})

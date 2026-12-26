@@ -1,3 +1,4 @@
+import { draft, next, parse, plain } from '../shared/release.ts'
 import { pace, sprintReport, type Log } from '../shared/sprint.ts'
 import { clock, hours, parseTime, span } from '../shared/time.ts'
 import test from 'node:test'
@@ -17,7 +18,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   assert.deepEqual([...miss], [])
 })
 test('semua mesej server ada terjemahan Inggeris', () => {
-  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
+  const src = readFileSync('server/app.ts', 'utf8') + readFileSync('server/auth.ts', 'utf8') + readFileSync('server/files.ts', 'utf8') + readFileSync('server/repeats.ts', 'utf8') + readFileSync('server/views.ts', 'utf8') + readFileSync('server/time.ts', 'utf8') + readFileSync('server/sprints.ts', 'utf8') + readFileSync('server/releases.ts', 'utf8'), miss: string[] = [], known = SERVER.map(s => s[0])
   for (const m of src.matchAll(/(?:fail\(\d+, |(?:LATE|BAD) = )'([^']+)'/g)) if (!/^google_/.test(m[1]) && !known.includes(m[1])) miss.push(m[1])
   assert.deepEqual(miss, [])
   assert.equal(serverText('en', 'tukar status dari Baru ke Siap'), 'changed status from Baru to Siap')
@@ -59,7 +60,7 @@ test('warna pilihan sentiasa cukup kontras', () => {
 })
 import { parseCsv, readBook, writeCsv, writeXlsx } from '../shared/sheet.ts'
 import { build, date, dateOrder, findHeader, guess, guessPerson, headers, key, locked, number } from '../shared/import.ts'
-const proj = { types: ['Task', 'Bug'], modules: ['sprint'], can_manage: true, sprints: [{ id: 5, name: 'Sprint 1', state: 'active' }], fields: [{ id: 9, name: 'Jumlah', kind: 'money', options: [], required: true }, { id: 8, name: 'Vendor', kind: 'select', options: ['ABC'], required: false }], statuses: [{ id: 1, name: 'Belum mula', category: 'todo', needs_approval: false, next_ids: null }, { id: 2, name: 'Sedang buat', category: 'doing', needs_approval: false, next_ids: null }, { id: 3, name: 'Siap', category: 'done', needs_approval: false, next_ids: null }] }
+const proj = { types: ['Task', 'Bug'], modules: ['sprint'], can_manage: true, releases: [{ id: 7, name: '1.4', released_on: null }, { id: 8, name: '1.3', released_on: '2026-12-01' }], sprints: [{ id: 5, name: 'Sprint 1', state: 'active' }], fields: [{ id: 9, name: 'Jumlah', kind: 'money', options: [], required: true }, { id: 8, name: 'Vendor', kind: 'select', options: ['ABC'], required: false }], statuses: [{ id: 1, name: 'Belum mula', category: 'todo', needs_approval: false, next_ids: null }, { id: 2, name: 'Sedang buat', category: 'doing', needs_approval: false, next_ids: null }, { id: 3, name: 'Siap', category: 'done', needs_approval: false, next_ids: null }] }
 test('fail: CSV dan Excel ditulis lalu dibaca semula tanpa berubah', async () => {
   assert.deepEqual(parseCsv('a;b\r\n"x;1";"kata ""petik""\nbaris 2"\r\n\r\n'), [['a', 'b'], ['x;1', 'kata "petik"\nbaris 2']])
   assert.deepEqual(parseCsv('Tajuk\tOrang\nBeli\tAina'), [['Tajuk', 'Orang'], ['Beli', 'Aina']])
@@ -115,4 +116,10 @@ test('sprint: burndown, janji, tambah, keluar dan rentak', () => {
   assert.equal(r.days.length, 12); assert.deepEqual([u.points.ideal![0], u.points.ideal![5], u.points.ideal![7], u.points.ideal![12]], [9, 4.5, 4.5, 0]); assert.equal(pace(u.points), 1.6)
   assert.deepEqual(r.items.map(i => [i.id, i.state, i.added]), [[1, 'done', false], [2, 'left', false], [3, 'removed', false], [6, 'left', true]])
   const c = sprintReport(logs, { start: '2027-01-04', end: null, closed: '2027-01-06' }, '2027-02-01', { weekend: [], holidays: [] }); assert.deepEqual([c.days.length, c.units.n.ideal, pace(c.units.n)], [3, null, null])
+})
+test('nota keluaran: jana, baca dan nama seterusnya', () => {
+  const i = (num: number, type: string, category = 'done', parent_id: number | null = null) => ({ id: num, num, code: `W-${num}`, title: `K${num}`, type, category, parent_id }), l = [i(3, 'Bug'), i(1, 'Task'), i(2, 'Task', 'doing'), i(4, 'Task', 'done', 1), i(5, 'Task', 'done', 2)]
+  const s = draft(l, ['Task', 'Bug']); assert.equal(s, '## Task\n- K1 (W-1)\n- K5 (W-5)\n\n## Bug\n- K3 (W-3)'); assert.equal(draft([l[0]], ['Task', 'Bug'], false), '- K3')
+  assert.deepEqual(parse('# A\nteks\n* x\n- y'), [{ h: 'A' }, { p: 'teks' }, { li: ['x', 'y'] }]); assert.equal(plain('Web 1.4', s), 'Web 1.4\n\nTask\n• K1 (W-1)\n• K5 (W-5)\n\nBug\n• K3 (W-3)')
+  assert.deepEqual([next([]), next(['1.9']), next(['v2.3-beta']), next(['Raya']), next(['1.5', '1.4'])], ['1.0', '1.10', 'v2.4-beta', '', ''])
 })

@@ -8,7 +8,7 @@ import { addDays, today, type DB } from './db.ts'
 // Syarat SQL bagi satu tapisan. `v` ialah senarai parameter yang ditambah.
 export function where(f: Query, me: number, v: unknown[]) {
   const w: string[] = [], d = today(), add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replaceAll('?', `$${v.length}`)) }, ids = (s: string) => s.split(',').filter(x => /^\d+$/.test(x)).map(Number)
-  if (f.q) add(`(i.title ILIKE ? OR i.description ILIKE ? OR p.key||'-'||i.num ILIKE ? OR i.labels::text ILIKE ?)`, `%${f.q.replace(/[\\%_]/g, '\\$&')}%`)
+  if (f.q) add(`(i.title ILIKE ? OR i.description ILIKE ? OR p.key||'-'||i.num ILIKE ? OR i.labels::text ILIKE ? OR EXISTS(SELECT 1 FROM releases v WHERE v.id=i.release_id AND v.name ILIKE ?))`, `%${f.q.replace(/[\\%_]/g, '\\$&')}%`)
   if (f.project) add('p.id=ANY(?::int[])', ids(f.project)); else if (!f.q) w.push('NOT p.archived')
   if (f.assignee) { const a = f.assignee.split(','), l = ids(f.assignee); if (a.includes('me')) l.push(me); add(`(i.assignee_id=ANY(?::int[])${a.includes('none') ? ' OR i.assignee_id IS NULL' : ''})`, l) }
   if (f.state) w.push(`(${f.state.split(',').map(s => ({ open: 'i.done_at IS NULL', done: 'i.done_at IS NOT NULL', blocked: '(i.blocked IS NOT NULL AND i.done_at IS NULL)' })[s]).join(' OR ')})`)

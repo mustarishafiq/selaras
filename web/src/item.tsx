@@ -2,7 +2,7 @@ import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useEffect, useState } from 'react'
 import { Bell, BellOff, Trash2, Check, X, Ban, Plus } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
-import { act, ago, me, patchItem, toast, useGet } from './lib.ts'
+import { act, ago, me, patchItem, toast, useGet, short } from './lib.ts'
 import { RepeatRow } from './repeat.tsx'
 import { EstimateInput, ItemTime, timed } from './time.tsx'
 import { Files, PickFiles, upload } from './files.tsx'
@@ -37,7 +37,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
           {w && <LinkAdd i={i} />}</section>}
         {!i.parent_id && (w || i.children.length > 0) && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
           <ul className="subs">{i.children.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}>{k.title}</button><StatusPill item={k} p={p} /><AssigneePick item={k} p={p} /></li>)}</ul>
-          {w && <form className="add" onSubmit={async e => { e.preventDefault(); if (sub.trim() && await act('POST', `/projects/${p.id}/items`, { title: sub, parent_id: id, sprint_id: i.sprint_id })) setSub('') }}><Plus size={17} /><input aria-label={T('Subtask baru')} placeholder={T('Tambah subtask')} value={sub} onChange={e => setSub(e.target.value)} /></form>}</section>}
+          {w && <form className="add" onSubmit={async e => { e.preventDefault(); if (sub.trim() && await act('POST', `/projects/${p.id}/items`, { title: sub, parent_id: id, sprint_id: i.sprint_id, release_id: p.releases.some((r: any) => r.id === i.release_id && !r.released_on) ? i.release_id : null })) setSub('') }}><Plus size={17} /><input aria-label={T('Subtask baru')} placeholder={T('Tambah subtask')} value={sub} onChange={e => setSub(e.target.value)} /></form>}</section>}
         <section><div className="seg" role="tablist">{[['c', T('Komen {0}', i.comments.length || '')], ['a', T('Sejarah')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
           {tab === 'c' ? <>{!w && !i.comments.length && <p className="muted">{T('Belum ada komen.')}</p>}<ul className="talk">{i.comments.map((k: any) => <li key={k.id}><Face name={k.name ?? 'Automation'} id={k.user_id} /><div><b>{k.name ?? 'Automation'}</b> <small>{ago(k.created_at)}</small><p>{k.body}</p></div></li>)}</ul>
             {w && <form className="say" onSubmit={e => { e.preventDefault(); send() }}>{hits.length > 0 && <div className="hits">{hits.map((x: any) => <button type="button" key={x.id} onClick={() => setText(text.replace(/@([^\s@]*)$/, `@${x.name} `))}><Face name={x.name} id={x.id} size={24} />{x.name}</button>)}</div>}<textarea rows={2} aria-label={T('Komen')} placeholder={T('Tulis komen, guna @ untuk mention')} value={text} onChange={e => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>{T('Hantar')}</button></form>}</>
@@ -51,6 +51,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {timed(p) && <div className="row"><span>{T('Anggaran')}</span><EstimateInput value={i.estimate} disabled={!w} onChange={n => patchItem(id, { estimate: n })} /></div>}
         {p.modules.includes('sprint') && <><Row label="Sprint"><select disabled={!w} value={i.sprint_id ?? ''} onChange={e => patchItem(id, { sprint_id: +e.target.value || null })}><option value="">Backlog</option>{p.sprints.filter((s: any) => s.state !== 'closed' || s.id === i.sprint_id).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Row>
           <div className="row"><span>Story point</span><FieldInput f={{ name: 'Story point', kind: 'number', hint: T('Kosong') }} disabled={!w} value={i.points} onChange={v => patchItem(id, { points: v })} /></div></>}
+        {p.modules.includes('release') && (() => { const now = p.releases.find((r: any) => r.id === i.release_id), l = p.releases.filter((r: any) => !r.released_on || r === now); return (l.length > 0 || w) && <Row label={T('Versi')} hint={now?.released_on ? T('Sudah keluar pada {0}', short(now.released_on)) : undefined}><select disabled={!w || !!now?.released_on} value={i.release_id ?? ''} onChange={e => patchItem(id, { release_id: +e.target.value || null })}><option value="">{T('Tiada versi')}</option>{l.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></Row> })()}
         {p.fields.map((f: any) => <div className="row" key={f.id}><span>{f.name}{f.required && ' *'}</span><FieldInput f={{ ...f, hint: T('Kosong') }} disabled={!w} value={i.vals[f.id]} onChange={v => patchItem(id, { vals: { [f.id]: v } })} /></div>)}
         <div className="row"><span>Label</span><FieldInput f={{ name: T('Label, asingkan dengan koma'), kind: 'text', hint: T('Kosong') }} disabled={!w} value={i.labels.join(', ')} onChange={v => patchItem(id, { labels: String(v ?? '').split(',').map(s => s.trim()).filter(Boolean) })} /></div>
         <p className="by">{T('Dibuat oleh {0}, {1}', i.reporter_name ?? T('ahli lama'), ago(i.created_at))}</p>

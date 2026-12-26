@@ -7,7 +7,7 @@ export type Template = {
   modules: string[]; view: string; private?: boolean; intake?: boolean; statuses: S[]; fields: F[]
 }
 export const VIEWS = [
-  ['board', 'Papan'], ['list', 'Senarai'], ['calendar', 'Kalendar'], ['timeline', 'Garis masa'], ['sprint', 'Sprint'], ['time', 'Masa'], ['report', 'Laporan'],
+  ['board', 'Papan'], ['list', 'Senarai'], ['calendar', 'Kalendar'], ['timeline', 'Garis masa'], ['sprint', 'Sprint'], ['release', 'Versi'], ['time', 'Masa'], ['report', 'Laporan'],
 ] as const
 export const COLORS = ['#007F6D', '#5347D9', '#B4550A', '#D0401F', '#8436B8', '#0B739C', '#4F7400', '#BE2A5C']
 export const PRIORITIES = ['Rendah', 'Biasa', 'Tinggi', 'Segera'] as const
@@ -18,9 +18,9 @@ export const TEMPLATES: Template[] = [
     modules: ['board', 'list', 'calendar', 'timeline', 'time', 'report'], view: 'board',
     statuses: [{ name: 'Belum mula', category: 'todo' }, { name: 'Sedang buat', category: 'doing' }, { name: 'Siap', category: 'done' }], fields: [] },
   { id: 'it', name: 'IT & software', about: 'Sprint, backlog, bug dan release', color: COLORS[1], itemName: 'Task', types: ['Task', 'Feature', 'Bug', 'Epic'],
-    modules: ['board', 'list', 'sprint', 'timeline', 'time', 'report'], view: 'board',
+    modules: ['board', 'list', 'sprint', 'release', 'timeline', 'time', 'report'], view: 'board',
     statuses: [{ name: 'Backlog', category: 'todo' }, { name: 'Sedang bina', category: 'doing' }, { name: 'Review', category: 'doing' }, { name: 'Testing', category: 'doing' }, { name: 'Siap', category: 'done' }],
-    fields: [{ name: 'Environment', kind: 'select', options: ['Production', 'Staging', 'Development'] }, { name: 'Versi release', kind: 'text' }] },
+    fields: [{ name: 'Environment', kind: 'select', options: ['Production', 'Staging', 'Development'] } ] },
   { id: 'marketing', name: 'Marketing', about: 'Content calendar dan kelulusan design', color: COLORS[2], itemName: 'Content', types: ['Content', 'Design', 'Iklan', 'Event'],
     modules: ['board', 'calendar', 'list', 'timeline', 'time', 'report'], view: 'calendar',
     statuses: [{ name: 'Idea', category: 'todo' }, { name: 'Sedang buat', category: 'doing' }, { name: 'Diluluskan', category: 'doing', approval: true, next: [1, 3] }, { name: 'Diterbitkan', category: 'done' }],
