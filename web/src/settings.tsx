@@ -1,15 +1,16 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useState } from 'react'
 import { ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { Link } from 'wouter'
 import { COLORS, PRIORITIES, VIEWS } from '../../shared/templates.ts'
 import { act, useGet } from './lib.ts'
 import { ask } from './controls.tsx'
-import { Row } from './ui.tsx'
+import { Empty, Row } from './ui.tsx'
 
 const CAT: Record<string, string> = { todo: T('Belum mula'), doing: T('Sedang jalan'), done: T('Siap') }, KIND: Record<string, string> = { text: T('Teks'), number: T('Nombor'), money: T('Duit (RM)'), date: T('Tarikh'), select: T('Pilihan'), checkbox: T('Ya atau tidak') }
 export function SettingsPage({ p }: { p: any }) {
   const [tab, setTab] = useState('asas'), base = `/projects/${p.id}`, save = (b: any) => act('PATCH', base, b, T('Disimpan'))
-  if (!p.can_manage) return <p>{T('Hanya admin atau ketua project boleh ubah setting.')}</p>
+  if (!p.can_manage) return <Empty title={T('Hanya admin atau ketua project boleh ubah setting.')}><Link className="btn ghost" href={`/p/${p.id}`}>{T('Kembali ke project')}</Link></Empty>
   return <div className="settings"><nav aria-label={T('Bahagian setting')}>{[['asas', T('Asas')], ['aliran', T('Aliran kerja')], ['field', T('Maklumat & borang')], ['alert', T('Alert')], ['auto', 'Automation'], ['akses', T('Akses')]].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
     <div key={tab}>{tab === 'asas' ? <Basic p={p} save={save} /> : tab === 'aliran' ? <Flow p={p} base={base} /> : tab === 'field' ? <Fields p={p} base={base} save={save} /> : tab === 'alert' ? <Alerts p={p} save={save} /> : tab === 'auto' ? <Auto p={p} base={base} /> : <Access p={p} save={save} />}</div></div>
 }

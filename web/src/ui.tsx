@@ -69,7 +69,7 @@ export const Health = ({ h }: { h: string }) => <span className={`health ${h}`}>
 export function FieldInput({ f, value, onChange, disabled }: { f: any; value: any; onChange: (v: any) => void; disabled?: boolean }) {
   const [v, set] = useState(value ?? ''); useEffect(() => set(value ?? ''), [value])
   const common = { disabled, 'aria-label': f.name }
-  if (f.kind === 'select') return <select {...common} value={v} onChange={e => { set(e.target.value); onChange(e.target.value || null) }}><option value="">{T('Pilih')}</option>{f.options.map((o: string) => <option key={o}>{o}</option>)}</select>
+  if (f.kind === 'select') return <select {...common} value={v} onChange={e => { set(e.target.value); onChange(e.target.value || null) }}><option value="">{disabled ? T('Kosong') : T('Pilih')}</option>{f.options.map((o: string) => <option key={o}>{o}</option>)}</select>
   if (f.kind === 'checkbox') return <input {...common} type="checkbox" checked={!!v} onChange={e => { set(e.target.checked); onChange(e.target.checked) }} />
   if (f.kind === 'date') return <DatePick label={f.name} disabled={disabled} value={v || null} onChange={d => { set(d ?? ''); onChange(d) }} />
   const n = f.kind === 'number' || f.kind === 'money'

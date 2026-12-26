@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as PE } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as FE, type PointerEvent as PE } from 'react'
 import { ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ListPlus, Wand2, X, CalendarPlus, Link2 } from 'lucide-react'
 import { plan, span, type Link, type PlanOptions } from '../../shared/plan.ts'
 import { T } from './i18n.ts'
@@ -15,6 +15,12 @@ async function chain(ids: number[]) {
 }
 const ZOOM = { day: 46, week: 22, month: 8 } as const
 type Zoom = keyof typeof ZOOM
+// Lebar tajuk diukur, supaya tajuk yang tidak muat diletakkan di sebelah bar, bukan dipotong.
+const wide = new Map<string, number>()
+let pen: CanvasRenderingContext2D | null | undefined
+const textW = (t: string) => { let w = wide.get(t); if (w === undefined) { pen ??= document.createElement('canvas').getContext('2d'); if (!pen) return 0; pen.font = "600 13.8px 'Anek Latin Variable','Anek Latin',sans-serif"; w = pen.measureText(t).width; wide.set(t, w) } return w }
+// Lebar yang diperlukan jika tajuk dipecah kepada dua baris, dengan huruf yang kecil sedikit.
+const halfW = (t: string) => { const w = t.split(' '); let best = textW(t); for (let i = 1; i < w.length; i++) best = Math.min(best, Math.max(textW(w.slice(0, i).join(' ')), textW(w.slice(i).join(' ')))); return best * .87 + 3 }
 async function commit(changes: Change[], items: any[], text: string) {
   if (!changes.length) return
   const keys = Object.keys(changes[0]).filter(k => k !== 'id'), old = changes.map(c => { const i = items.find(x => x.id === c.id); return { id: c.id, ...Object.fromEntries(keys.map(k => [k, i[k]])) } })
@@ -29,12 +35,13 @@ export function SchedulePage({ open }: { open: (id: number) => void }) {
   if (error) return <Problem e={error} />
   if (!data) return <Loading />
   const items = data.filter((i: any) => !who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who))
-  return <><header className="page-head sc-page"><div><h1>{T('Jadual')}</h1><p className="muted">{T('Jadualkan semua kerja di satu tempat. Tarik bar untuk ubah tarikh.')}</p></div>
+  return <><header className="page-head sc-page"><div><h1>{T('Jadual')}</h1><p className="muted">{me().role === 'viewer' ? T('Semua kerja dan tarikhnya di satu tempat.') : T('Jadualkan semua kerja di satu tempat. Tarik bar untuk ubah tarikh.')}</p></div>
     <div className="acts"><select aria-label={T('Tapis orang')} value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Semua orang')}</option><option value="none">{T('Belum ditugaskan')}</option>{ms.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div></header>
     <Schedule items={items} open={open} people={ms} /></>
 }
 
 export function Schedule({ items, open, project, people = project?.people ?? [] }: { items: any[]; open: (id: number) => void; project?: any; people?: any[] }) {
+  const [, fonts] = useState(0); useEffect(() => { let on = true; document.fonts?.ready.then(() => { if (on) { wide.clear(); fonts(1) } }); return () => { on = false } }, [])
   const today = me().today, write = me().role !== 'viewer', [zoom, setZoom] = useState<Zoom>(() => (localStorage.getItem('zoom') as Zoom) in ZOOM ? localStorage.getItem('zoom') as Zoom : 'week'), W = ZOOM[zoom]
   const { data: links = [] } = useGet<Link[]>('/links', 60_000), [pull, setPull] = useState<{ id: number; x: number; y: number; to: number | null } | null>(null)
   const [group, setGroup] = useState(project ? 'person' : 'project'), [sel, setSel] = useState<Set<number>>(new Set()), [shut, setShut] = useState<Set<string>>(new Set()), [loose, setLoose] = useState(false), [auto, setAuto] = useState(false), [many, setMany] = useState(false)
@@ -97,6 +104,19 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
   const path = (x1: number, y1: number, x2: number, y2: number) => x2 - x1 > 14 ? `M${x1} ${y1}H${x1 + 7}V${y2}H${x2}` : `M${x1} ${y1}h7V${y1 + (y2 > y1 ? 22 : -22)}H${x2 - 9}V${y2}H${x2}`
   const cal = me(), offs = useMemo(() => { const h = new Map<string, string>(cal.holidays.map((x: any) => [x.date, x.name])); return Array.from({ length: N }, (_, k) => { const d = addDays(from, k); return { k, name: h.get(d), rest: cal.weekend.includes(dow(d)) } }).filter(x => x.name || x.rest) }, [from, N, cal.holidays, cal.weekend]), hol = new Map(offs.filter(o => o.name).map(o => [o.k, o.name]))
   const cancel = () => { drag.current = null; setDraft(null) }, skip = useRef(false), hand = { onPointerMove: move, onPointerUp: up, onPointerCancel: cancel }
+  // Tajuk duduk dalam bar hanya jika muat pada bahagian bar yang sedang kelihatan.
+  const left = useRef(0), pin = useRef(false), fit = () => { const b = box.current; if (!b) return; if (!pin.current) left.current = b.scrollLeft
+    const L = b.scrollLeft, R = L + b.clientWidth - (b.querySelector<HTMLElement>('.sc-name')?.offsetWidth ?? 0)
+    for (const e of b.querySelectorAll<HTMLElement>('.sc-bar1')) {
+      const x = parseFloat(e.style.left), end = x + parseFloat(e.style.width), t = e.dataset.t!, one = textW(t), two = halfW(t)
+      const inside = Math.min(end, R) - Math.max(x, L) - 20, beside = R - Math.max(end, L) - (e.closest('.on') ? 30 : e.classList.contains('tied') ? 24 : 14)
+      const mode = end <= L || x >= R ? (one > end - x - 20 ? 'out' : 'in') : one <= inside ? 'in' : one <= beside ? 'out' : two <= inside ? 'in2' : two <= beside ? 'out2' : inside >= beside ? 'in2' : 'out2'
+      e.dataset.fit = mode; e.style.setProperty('--room', Math.max(0, Math.ceil(mode[0] === 'i' ? inside : Math.max(beside, end <= L ? one : 0))) + 'px')
+    } }
+  useLayoutEffect(fit)
+  useEffect(() => { const b = box.current; if (!b) return; const o = new ResizeObserver(() => fit()); o.observe(b); return () => o.disconnect() }, [!items.length])
+  // Fokus papan kekunci pada lajur nama yang melekat tidak patut menggerakkan garis masa.
+  const hold = (e: FE) => { if ((e.target as HTMLElement).closest('.sc-name')) { pin.current = true; requestAnimationFrame(() => { if (box.current) box.current.scrollLeft = left.current; pin.current = false }) } }
   const shift = (d: number) => { const c = change(picked, 'move', d); if (c.length) commit(c, items, T('{0} kerja dijadualkan', c.length)) }
 
   const months: { m: string; n: number }[] = []; for (let k = 0; k < N; k++) { const m = addDays(from, k).slice(0, 7); if (months.at(-1)?.m === m) months.at(-1)!.n++; else months.push({ m, n: 1 }) }
@@ -106,7 +126,7 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
       <label>{T('Susun ikut')} <select value={group} onChange={e => setGroup(e.target.value)}><option value="project">{T('Project')}</option><option value="person">{T('Orang')}</option>{project && <option value="status">Status</option>}</select></label>
       {(none.length > 0 || loose) && <button className="btn ghost loose" aria-pressed={loose} onClick={() => setLoose(!loose)}><CalendarPlus size={17} />{T('{0} belum berjadual', none.length)}</button>}
       {write && <button className="btn" onClick={() => setMany(true)}><ListPlus size={18} />{T('Tambah banyak')}</button>}</div>
-    <div className={`sc-box z-${zoom}`} ref={box} tabIndex={0} aria-label={T('Garis masa')} style={{ '--w': W + 'px', '--n': N } as CSSProperties}>
+    <div className={`sc-box z-${zoom}`} ref={box} onScroll={fit} onFocusCapture={hold} tabIndex={0} aria-label={T('Garis masa')} style={{ '--w': W + 'px', '--n': N } as CSSProperties}>
       <div className="sc-in">
         <div className="sc-head"><div className="sc-name" /><div className="sc-dates"><div>{months.map(x => <b key={x.m} style={{ width: x.n * W }}><span>{x.n * W > 90 ? `${MONTHS[+x.m.slice(5) - 1]} ${x.m.slice(0, 4)}` : ''}</span></b>)}</div><div>{Array.from({ length: zoom === 'month' ? Math.ceil(N / 7) : N }, (_, k) => { const d = addDays(from, zoom === 'month' ? k * 7 + 2 : k); return <span key={k} className={d === today ? 'now' : zoom !== 'month' && hol.has(k) ? 'hol' : ''} title={zoom !== 'month' ? hol.get(k) : undefined} style={zoom === 'month' ? { width: W * 7 } : undefined}>{+d.slice(8)}</span> })}</div></div></div>
         <div className="sc-off" aria-hidden>{offs.map(o => <i key={o.k} className={o.name ? 'hol' : ''} style={{ left: o.k * W, width: W }}>{o.name && zoom !== 'month' && <span>{o.name}</span>}</i>)}</div>
@@ -119,7 +139,7 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
             const A = s && Math.max(0, diff(s.a, from)), B = s && Math.min(N, diff(s.b, from) + 1), late = i.due_date && i.due_date < today && i.category !== 'done'
             return <div className={'sc-row' + (on ? ' on' : '') + (pull?.to === i.id ? ' target' : '')} data-id={i.id} key={i.id}><div className="sc-name">{write && <input type="checkbox" aria-label={T('Pilih {0}', i.title)} checked={on} onChange={e => toggle([i.id], e.target.checked)} />}<button onClick={() => open(i.id)} title={i.title}>{i.title}</button><Face name={i.assignee_name} id={i.assignee_id} size={24} /></div>
               <div className={'sc-track' + (s ? '' : ' free')} {...(s && !live ? {} : hand)} onPointerDown={e => { if (!base) down(e, i, 'draw') }}>{!s && write && <em>{T('Tarik atau klik untuk jadualkan')}</em>}
-                {s && B! > A! && <div className={`sc-bar1${live ? ' live' : ''}${late ? ' late' : ''}${i.category === 'done' ? ' done' : ''}`} style={{ left: A! * W, width: (B! - A!) * W, '--c': i.color } as CSSProperties}>
+                {s && B! > A! && <div className={`sc-bar1${live ? ' live' : ''}${late ? ' late' : ''}${i.category === 'done' ? ' done' : ''}${links.some(l => l.from_id === i.id) ? ' tied' : ''}`} style={{ left: A! * W, width: (B! - A!) * W, '--c': i.color } as CSSProperties} data-t={i.title}>
                   <button className="grab" onPointerDown={e => down(e, i, 'move')} {...hand} onClick={() => { if (!skip.current) open(i.id) }} aria-label={T('{0}, {1} hingga {2}. Anak panah untuk gerakkan.', i.title, short(s.a), short(s.b))} onKeyDown={e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d && write) { e.preventDefault(); const l = on ? picked.filter(span) : [i]; commit(change(l, e.shiftKey ? 'r' : 'move', d), items, T('{0} kerja dijadualkan', l.length)) } }}><span>{i.title}</span></button>
                   {write && <><i className="h l" title={T('Ubah tarikh mula')} onPointerDown={e => down(e, i, 'l')} {...hand} /><i className="h r" title={T('Ubah tarikh siap')} onPointerDown={e => down(e, i, 'r')} {...hand} /><i className="plug" title={T('Tarik ke kerja lain untuk pautkan')} {...wire(i)} /></>}{live && <output>{short(s.a)}{s.a !== s.b && ` – ${short(s.b)}`}</output>}</div>}</div></div> })}
         </section> })}

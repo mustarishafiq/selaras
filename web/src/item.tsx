@@ -22,7 +22,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
   const w = p.can_write, at = /(?:^|\s)@([^\s@]*)$/.exec(text), hits = at ? p.people.filter((x: any) => x.name.toLowerCase().includes(at[1].toLowerCase())).slice(0, 5) : []
   const send = async () => { const mentions = p.people.filter((x: any) => text.includes('@' + x.name)).map((x: any) => x.id); if (await act('POST', `/items/${id}/comments`, { body: text, mentions })) setText('') }
   return <Sheet wide onClose={onClose} title={<><span className="code" style={{ color: i.color }}>{i.code}</span> {i.project_name}</>}>
-    <div className="item">
+    <div className={w ? "item" : "item view"}>
       <div className="item-main">
         <textarea className="title-in" rows={1} aria-label={T('Tajuk')} readOnly={!w} value={title} onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))} onBlur={() => title.trim() ? title !== i.title && patchItem(id, { title }) : setTitle(i.title)} />
         <div className="quick"><StatusPill item={i} p={p} /><AssigneePick item={i} p={p} label /><DuePick item={i} write={w} /></div>
@@ -32,11 +32,11 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         <Files i={i} write={w} manage={p.can_manage} />
         {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
           {w && <LinkAdd i={i} />}</section>}
-        {!i.parent_id && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
+        {!i.parent_id && (w || i.children.length > 0) && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
           <ul className="subs">{i.children.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}>{k.title}</button><StatusPill item={k} p={p} /><AssigneePick item={k} p={p} /></li>)}</ul>
           {w && <form className="add" onSubmit={async e => { e.preventDefault(); if (sub.trim() && await act('POST', `/projects/${p.id}/items`, { title: sub, parent_id: id, sprint_id: i.sprint_id })) setSub('') }}><Plus size={17} /><input aria-label={T('Subtask baru')} placeholder={T('Tambah subtask')} value={sub} onChange={e => setSub(e.target.value)} /></form>}</section>}
         <section><div className="seg" role="tablist">{[['c', T('Komen {0}', i.comments.length || '')], ['a', T('Sejarah')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-          {tab === 'c' ? <><ul className="talk">{i.comments.map((k: any) => <li key={k.id}><Face name={k.name ?? 'Automation'} id={k.user_id} /><div><b>{k.name ?? 'Automation'}</b> <small>{ago(k.created_at)}</small><p>{k.body}</p></div></li>)}</ul>
+          {tab === 'c' ? <>{!w && !i.comments.length && <p className="muted">{T('Belum ada komen.')}</p>}<ul className="talk">{i.comments.map((k: any) => <li key={k.id}><Face name={k.name ?? 'Automation'} id={k.user_id} /><div><b>{k.name ?? 'Automation'}</b> <small>{ago(k.created_at)}</small><p>{k.body}</p></div></li>)}</ul>
             {w && <form className="say" onSubmit={e => { e.preventDefault(); send() }}>{hits.length > 0 && <div className="hits">{hits.map((x: any) => <button type="button" key={x.id} onClick={() => setText(text.replace(/@([^\s@]*)$/, `@${x.name} `))}><Face name={x.name} id={x.id} size={24} />{x.name}</button>)}</div>}<textarea rows={2} aria-label={T('Komen')} placeholder={T('Tulis komen, guna @ untuk mention')} value={text} onChange={e => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>{T('Hantar')}</button></form>}</>
             : <ul className="hist">{i.activity.map((k: any) => <li key={k.id}><b>{k.name ?? T('Sistem')}</b> {TS(k.text)} <small>{ago(k.created_at)}</small></li>)}</ul>}</section>
       </div>
