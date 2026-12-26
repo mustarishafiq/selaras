@@ -45,6 +45,8 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `server/mail.ts` email: reset password, jemputan, dan alert yang digabungkan
 - `server/files.ts` simpanan lampiran
 - `shared/i18n.ts` terjemahan. BM ialah bahasa sumber; ujian gagal kalau ada teks `T('...')` tanpa terjemahan Inggeris
+- `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
+- `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
 - `shared/holidays.ts` cadangan cuti persekutuan. Tambah senarai tahun baru di sini setiap tahun selepas pengumuman rasmi
 - `web/src/theme.ts` satu warna pilihan pengguna menjadi set warna penuh yang cukup kontras
@@ -60,6 +62,15 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - **Password** masih boleh digunakan.
 - Cara log masuk hanya boleh ditambah atau dibuang dalam 15 minit selepas log masuk.
 - Bila pemilik email mengesahkan email buat kali pertama (PIN, Google atau link reset), password, passkey dan sesi yang dibuat sebelum itu dibuang. Ini menghalang orang lain mendaftar awal dengan email mereka.
+
+## Import dan export
+
+Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang dipadankan dihantar ke server.
+
+- Import .xlsx, .csv atau teks yang ditampal, sehingga 2,000 kerja sekali. Semua masuk atau tiada langsung, dan boleh dibatalkan dalam 24 jam.
+- Hanya admin dan ketua project boleh cipta field atau pilihan baru melalui import. Untuk staff, project yang ada aliran kelulusan sentiasa bermula di status pertama.
+- Automation tidak dijalankan. Setiap penerima dapat satu alert ringkas, dan kerja yang memang sudah lewat semasa import tidak dihantar alert lewat.
+- Export mengikut tapisan yang sedang dipakai. Halaman Cari mengeksport sehingga 5,000 kerja merentas project.
 
 ## Akses
 

@@ -1,18 +1,21 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
-import { ChevronLeft, ChevronRight, Plus, Search as SearchI, Settings, MessageSquare, ListTree, Paperclip, Play, Flag } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Search as SearchI, Settings, MessageSquare, ListTree, Paperclip, Play, Flag, MoreHorizontal, FileUp, FileSpreadsheet, FileText, Undo2 } from 'lucide-react'
 import { PRIORITIES, VIEWS } from '../../shared/templates.ts'
 import { act, addDays, DAYS, dow, me, MONTHS, patchItem, short, useGet } from './lib.ts'
 import { AssigneePick, Face, DuePick, Empty, Flags, Loading, Prio, Private, Problem, Row, Sheet, StatusPill, Weave } from './ui.tsx'
-import { ask, DatePick, SheetFoot } from './controls.tsx'
+import { ask, DatePick, Menu, SheetFoot } from './controls.tsx'
 import { Schedule } from './schedule.tsx'
 import { Loom } from './art.tsx'
 import { SettingsPage } from './settings.tsx'
+import { exportItems } from './export.ts'
+
+const Import = lazy(() => import('./import.tsx').then(m => ({ default: m.Import }))), ImportHint = lazy(() => import('./import.tsx').then(m => ({ default: m.ImportHint })))
 
 type V = { p: any; items: any[]; open: (id: number) => void; filter: ReactNode; none: ReactNode }
 export function ProjectPage({ id, view, open, create }: { id: number; view?: string; open: (id: number) => void; create: (pid: number) => void }) {
-  const { data: p, error } = useGet(`/projects/${id}`), { data: items } = useGet(`/projects/${id}/items`, 30_000), [who, setWho] = useState(''), [q, setQ] = useState('')
+  const { data: p, error } = useGet(`/projects/${id}`), { data: items } = useGet(`/projects/${id}/items`, 30_000), [who, setWho] = useState(''), [q, setQ] = useState(''), [im, setIm] = useState(false), { data: last } = useGet(p?.can_write ? `/projects/${id}/import` : null)
   if (error) return <Problem e={error} />
   if (!p || !items) return <Loading />
   const v = view ?? p.default_view, shown = items.filter((i: any) => (!who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who)) && (!q || (i.title + i.code + i.labels.join()).toLowerCase().includes(q.toLowerCase())))
@@ -22,8 +25,9 @@ export function ProjectPage({ id, view, open, create }: { id: number; view?: str
   const props = { p, items: shown, open, filter, none }
   return <div className="project" style={{ '--c': p.color } as CSSProperties}>
     <header className="p-head"><Loom seed={p.key} /><div><h1>{p.name} {p.visibility === 'private' && <Private />}</h1>{p.about && <p>{p.about}</p>}<div className="p-sum">{items.length > 0 && <><progress value={items.length - left.length} max={items.length} aria-label={T('Siap')} /><span>{T('{0} siap, {1} belum', items.length - left.length, left.length)}{late > 0 && <b>{T('{0} lewat', late)}</b>}</span></>}{team.length > 0 && <span className="faces">{team.slice(0, 5).map((x: any) => <Face key={x.id} name={x.name} id={x.id} size={28} />)}{team.length > 5 && <small>+{team.length - 5}</small>}</span>}</div></div>
-      <div className="acts">{p.can_write && <button className="btn" onClick={() => create(id)}><Plus size={18} />{p.item_name}</button>}{p.can_manage && <Link className="icon" href={`/p/${id}/setting`} aria-label={T('Setting project')} title={T('Setting project')} aria-current={v === 'setting' ? 'page' : undefined}><Settings /></Link>}</div></header>
+      <div className="acts">{p.can_write && <button className="btn" onClick={() => create(id)}><Plus size={18} />{p.item_name}</button>}{p.can_manage && <Link className="icon" href={`/p/${id}/setting`} aria-label={T('Setting project')} title={T('Setting project')} aria-current={v === 'setting' ? 'page' : undefined}><Settings /></Link>}<Menu className="icon" label={T('Import dan export')} trigger={<MoreHorizontal />} items={[...(p.can_write && !p.archived ? [{ label: T('Import dari Excel atau CSV'), icon: <FileUp />, on: () => setIm(true) }] : []), ...(items.length ? [{ label: T('Muat turun Excel'), icon: <FileSpreadsheet />, on: () => exportItems(shown, p, p.name, 'xlsx', on) }, { label: T('Muat turun CSV'), icon: <FileText />, on: () => exportItems(shown, p, p.name, 'csv', on) }] : []), ...(last ? [{ label: T('Batalkan import terakhir ({0})', last.n), icon: <Undo2 />, red: true, on: () => { import('./import.tsx').then(m => m.undoImport(p, last)) } }] : [])]} /></div></header>
     <nav className="tabs" key={v} ref={el => { const a = el?.querySelector<HTMLElement>('[aria-current]'); if (a) el!.scrollLeft = a.offsetLeft - el!.clientWidth / 2 + a.offsetWidth / 2 }} aria-label={T('Paparan')}>{VIEWS.filter(x => p.modules.includes(x[0])).map(([k, l]) => <Link key={k} href={`/p/${id}/${k}`} aria-current={v === k ? 'page' : undefined}>{T(l)}</Link>)}</nav>
+    <Suspense>{im && <Import p={p} items={items} onClose={() => setIm(false)} />}{!items.length && p.can_write && !p.archived && v !== 'setting' && <ImportHint on={() => setIm(true)} />}</Suspense>
     {v === 'setting' ? <SettingsPage p={p} /> : v === 'report' ? <Report p={p} /> : v === 'list' ? <List {...props} /> : v === 'calendar' ? <Calendar {...props} /> : v === 'timeline' ? <>{filter}{none ?? <Schedule items={shown} open={open} project={p} />}</> : v === 'sprint' ? <Sprints {...props} /> : <Board {...props} />}
   </div>
 }

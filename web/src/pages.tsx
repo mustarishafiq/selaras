@@ -1,12 +1,13 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useSearch } from 'wouter'
-import { Copy, UserPlus, MoreHorizontal, Search as SearchI, UserMinus, Bell, AtSign, AlarmClock, CheckCheck, Stamp, Ban, Inbox, KeyRound, ShieldCheck, Paperclip } from 'lucide-react'
+import { Copy, UserPlus, MoreHorizontal, Search as SearchI, UserMinus, Bell, AtSign, AlarmClock, CheckCheck, Stamp, Ban, Inbox, KeyRound, ShieldCheck, Paperclip, FileSpreadsheet } from 'lucide-react'
 import { TEMPLATES, PRIORITIES } from '../../shared/templates.ts'
 import { act, addDays, ago, api, DAYS, dow, me, qc, toast, useGet } from './lib.ts'
 import { Empty, LangPick, Face, FieldInput, Loading, Problem, Row, Sheet, Weave } from './ui.tsx'
 import { Health2, Line } from './project.tsx'
 import { Loom } from './art.tsx'
+import { exportItems } from './export.ts'
 import { ApprovalBox } from './item.tsx'
 import { ask, Menu, SheetFoot } from './controls.tsx'
 import { PickFiles, upload } from './files.tsx'
@@ -40,7 +41,7 @@ export function Search({ open }: { open: (id: number) => void }) {
   const s = new URLSearchParams(useSearch()), [, go] = useLocation(), { data: ps = [] } = useGet('/projects'), { data: ms = [] } = useGet('/members'), { data, error } = useGet('/search?' + s), [q, setQ] = useState(s.get('q') ?? '')
   const set = (k: string, v: string) => { if (v) s.set(k, v); else s.delete(k); go('/cari?' + s, { replace: true }) }
   useEffect(() => { if (q === (s.get('q') ?? '')) return; const t = setTimeout(() => set('q', q), 300); return () => clearTimeout(t) }, [q])
-  return <><header className="page-head"><h1>{T('Cari kerja')}</h1></header><div className="filter big"><form onSubmit={e => { e.preventDefault(); set('q', q) }}><label className="find"><SearchI size={17} /><input type="search" autoFocus aria-label={T('Cari')} placeholder={T('Tajuk, kod atau label')} value={q} onChange={e => setQ(e.target.value)} /></label></form>
+  return <><header className="page-head"><h1>{T('Cari kerja')}</h1>{!!data?.length && <div className="acts"><button className="btn ghost" onClick={async () => { const q = new URLSearchParams(s); q.set('semua', '1'); try { exportItems(await api('GET', '/search?' + q), null, T('Kerja'), 'xlsx') } catch (e: any) { toast(TS(e.message), true) } }}><FileSpreadsheet size={18} />{T('Muat turun Excel')}</button></div>}</header><div className="filter big"><form onSubmit={e => { e.preventDefault(); set('q', q) }}><label className="find"><SearchI size={17} /><input type="search" autoFocus aria-label={T('Cari')} placeholder={T('Tajuk, kod atau label')} value={q} onChange={e => setQ(e.target.value)} /></label></form>
     <select aria-label={T('Project')} value={s.get('project') ?? ''} onChange={e => set('project', e.target.value)}><option value="">{T('Semua project')}</option>{ps.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label={T('Orang')} value={s.get('assignee') ?? ''} onChange={e => set('assignee', e.target.value)}><option value="">{T('Semua orang')}</option><option value="none">{T('Belum ditugaskan')}</option>{ms.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label={T('Keadaan')} value={s.get('state') ?? ''} onChange={e => set('state', e.target.value)}><option value="">{T('Semua keadaan')}</option><option value="open">{T('Belum siap')}</option><option value="overdue">{T('Lewat')}</option><option value="blocked">{T('Tersekat')}</option><option value="done">{T('Siap')}</option></select><select aria-label={T('Keutamaan')} value={s.get('priority') ?? ''} onChange={e => set('priority', e.target.value)}><option value="">{T('Semua keutamaan')}</option>{PRIORITIES.map((x, n) => <option key={x} value={n}>{T(x)}</option>)}</select>{s.get('due') && <button className="btn ghost" onClick={() => set('due', '')}>{T('Buang tapisan tarikh {0}', s.get('due'))}</button>}</div>
     {error ? <Problem e={error} /> : !data ? <Loading /> : data.length ? <ul className="list">{data.map((i: any) => <Line key={i.id} i={i} open={open} proj />)}</ul> : <Empty title={T('Tiada padanan')}><p>{T('Cuba buang satu tapisan.')}</p></Empty>}</>
 }

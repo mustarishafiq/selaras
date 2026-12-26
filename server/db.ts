@@ -58,6 +58,9 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DE
 CREATE TABLE IF NOT EXISTS identities(provider text NOT NULL, subject text NOT NULL, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, email text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(provider,subject), UNIQUE(provider,user_id));
 CREATE TABLE IF NOT EXISTS passkeys(id text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, public_key text NOT NULL, counter bigint NOT NULL DEFAULT 0, transports jsonb NOT NULL DEFAULT '[]', name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), used_at timestamptz);
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
+CREATE TABLE IF NOT EXISTS imports(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, fields jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE items ADD COLUMN IF NOT EXISTS import_id int REFERENCES imports ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS items_import ON items(import_id) WHERE import_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS tickets(hash text PRIMARY KEY, kind text NOT NULL, data jsonb NOT NULL, tries int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL);
 `
 const DATE = 1082

@@ -11,13 +11,15 @@ export async function runAlerts(db: DB, now = new Date()) {
      FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id
      WHERE NOT p.archived AND s.category<>'done' AND ${who} IS NOT NULL AND ${access(who)} AND ${where}
      ON CONFLICT(dedupe) DO NOTHING`, params)
+  // Kerja import yang memang sudah lewat, atau belum disentuh, tidak patut membanjiri orang dengan alert.
+  const old = (sql: string) => `NOT EXISTS(SELECT 1 FROM imports m WHERE m.id=i.import_id AND ${sql})`, past = old(`i.due_date<=(m.created_at AT TIME ZONE '${TZ}')::date`)
   const label = `p.key||'-'||i.num||' '||i.title`
   await send('due_soon', 'i.assignee_id', `'Perlu siap esok: '||${label}`, 'i.due_date', `(p.alerts->>'due_soon')::boolean AND i.due_date=$1::date`, [addDays(d, 1)])
-  await send('overdue', 'i.assignee_id', `'Sudah lewat: '||${label}`, 'i.due_date', `(p.alerts->>'overdue')::boolean AND i.due_date<$1::date`, [d])
+  await send('overdue', 'i.assignee_id', `'Sudah lewat: '||${label}`, 'i.due_date', `(p.alerts->>'overdue')::boolean AND i.due_date<$1::date AND ${past}`, [d])
   await send('escalate', 'p.lead_id', `'Lewat dan perlu perhatian ketua: '||${label}`, 'i.due_date',
-    `(p.alerts->>'escalate_days')::int>0 AND i.due_date <= $1::date-(p.alerts->>'escalate_days')::int AND p.lead_id IS DISTINCT FROM i.assignee_id`, [d])
+    `(p.alerts->>'escalate_days')::int>0 AND i.due_date <= $1::date-(p.alerts->>'escalate_days')::int AND p.lead_id IS DISTINCT FROM i.assignee_id AND ${past}`, [d])
   await send('stale', 'i.assignee_id', `'Tiada update sejak '||to_char(i.updated_at AT TIME ZONE '${TZ}','DD/MM')||': '||${label}`, `extract(epoch from i.updated_at)::bigint`,
-    `s.category='doing' AND (p.alerts->>'stale_days')::int>0 AND i.updated_at < $1::timestamptz-make_interval(days=>(p.alerts->>'stale_days')::int)`, [now.toISOString()])
+    `s.category='doing' AND (p.alerts->>'stale_days')::int>0 AND i.updated_at < $1::timestamptz-make_interval(days=>(p.alerts->>'stale_days')::int) AND ${old('i.updated_at<=m.created_at')}`, [now.toISOString()])
   // Ringkasan harian: perubahan semalam oleh orang lain pada kerja yang diikuti.
   await db.q(
     `INSERT INTO notifications(org_id,user_id,kind,text,dedupe)

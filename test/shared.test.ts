@@ -55,3 +55,37 @@ test('warna pilihan sentiasa cukup kontras', () => {
   for (let k = 0; k < 400; k++) some.push('#' + ((k * 41893) % 0xffffff).toString(16).padStart(6, '0'))
   for (const c of some) { const p = palette(c); for (const [a, b] of [['#ffffff', p['--pandan']], ['#ffffff', p['--pandan-h']], ['#E6EDF5', p['--pandan']], ['#ffffff', p['--side-bg']], [p['--side-mute'], p['--side-bg']], [p['--deep'], p['--tint2']], ['#12213A', p['--tint3']], ['#54637A', p['--tint1']]]) assert.ok(contrast(a, b) >= 4.5, `${c}: ${a} atas ${b} = ${contrast(a, b).toFixed(2)}`) }
 })
+import { parseCsv, readBook, writeCsv, writeXlsx } from '../shared/sheet.ts'
+import { build, date, dateOrder, findHeader, guess, guessPerson, headers, key, locked, number } from '../shared/import.ts'
+const proj = { types: ['Task', 'Bug'], modules: ['sprint'], can_manage: true, sprints: [{ id: 5, name: 'Sprint 1', state: 'active' }], fields: [{ id: 9, name: 'Jumlah', kind: 'money', options: [], required: true }, { id: 8, name: 'Vendor', kind: 'select', options: ['ABC'], required: false }], statuses: [{ id: 1, name: 'Belum mula', category: 'todo', needs_approval: false, next_ids: null }, { id: 2, name: 'Sedang buat', category: 'doing', needs_approval: false, next_ids: null }, { id: 3, name: 'Siap', category: 'done', needs_approval: false, next_ids: null }] }
+test('fail: CSV dan Excel ditulis lalu dibaca semula tanpa berubah', async () => {
+  assert.deepEqual(parseCsv('a;b\r\n"x;1";"kata ""petik""\nbaris 2"\r\n\r\n'), [['a', 'b'], ['x;1', 'kata "petik"\nbaris 2']])
+  assert.deepEqual(parseCsv('Tajuk\tOrang\nBeli\tAina'), [['Tajuk', 'Orang'], ['Beli', 'Aina']])
+  const rows = [['Tajuk', 'Tarikh', 'RM', 'Ok'], ['<Beli> & "simpan"\n=1+1 🎉', { date: '2026-02-28' }, { money: 1250.5 }, true], ['', null, 3, 'x']]
+  const [s, t] = await readBook(writeXlsx([{ name: 'Kerja: 1/2', rows }, { name: 'Kerja: 1/2', rows: [['a']] }]))
+  assert.deepEqual(s.rows, [['Tajuk', 'Tarikh', 'RM', 'Ok'], ['<Beli> & "simpan"\n=1+1 🎉', '2026-02-28', 1250.5, true], [null, null, 3, 'x']]); assert.equal(t.name, 'Kerja  1 2 2')
+  assert.match(writeCsv([['=HYPERLINK("x")', -5, '+60']]), /^\uFEFF"'=HYPERLINK\(""x""\)",-5,'\+60$/)
+  const w = Uint8Array.from([0xe9, 0x2c, 0x62]); assert.deepEqual((await readBook(w))[0].rows, [['é', 'b']])
+  await assert.rejects(readBook(Uint8Array.from([0xd0, 0xcf, 1])), /xlsx/); await assert.rejects(readBook(Uint8Array.from([0x50, 0x4b, 3, 4])), /rosak/)
+})
+test('import: tarikh, nombor dan orang difahami', () => {
+  assert.deepEqual(['31/12/2026', '2026-01-05T10:00', '26/Dec/26 2:41 PM', '5 Ogos 2026', 'Jan 7, 2026', '31/2/2026', 'x'].map(x => date(x)), ['2026-12-31', '2026-01-05', '2026-12-26', '2026-08-05', '2026-01-07', null, null])
+  assert.equal(date('12/31/2026', dateOrder(['12/31/2026', '1/2/2026']).order), '2026-12-31'); assert.equal(dateOrder(['1/2/2026']).unsure, true)
+  assert.deepEqual(['RM 1,250.50', '(20)', '1,5', '12'].map(number), [1250.5, -20, null, 12])
+  const p = [{ id: 1, name: 'Aina Zulkifli', email: 'aina@x.test' }, { id: 2, name: 'Mei Ling Tan' }, { id: 3, name: 'Aina Omar' }]
+  assert.deepEqual(['AINA@x.test', 'mei ling', 'Aina', 'aina omar', 'z@x.test'].map(x => guessPerson(x, p)), [1, 2, null, 3, null])
+})
+test('import: fail Excel biasa dan export Jira dipadankan sendiri', () => {
+  const raw = [['Senarai kerja 2026'], ['No', 'Nama Kerja', 'PIC', 'Deadline', 'Status', 'Jumlah', 'Vendor', 'Bangunan'], [1, 'Beli kerusi', 'Aina', '5/1/2027', 'Selesai', 'RM 1,200', 'XYZ', 'A'], [2, 'Cat dinding', '', 'nanti', 'Dalam proses', '', 'abc', 'B'], [3, '', '', '', '', '', '', 'C']]
+  const at = findHeader(raw); assert.equal(at, 1); const h = headers(raw, at), body = raw.slice(at + 1), map = guess(h, body, proj)
+  assert.deepEqual(map, ['code', 'title', 'assignee', 'due', 'status', 'f9', 'f8', '']); map[7] = 'new'
+  const set = { map, order: {}, status: {}, person: { aina: 7 }, skipSame: true }, r = build(h, body, proj, set, new Set(), PRIORITIES, '2026-12-26')
+  assert.deepEqual(r.rows.map(x => [x.title, x.assignee_id, x.due_date, x.status_id, x.vals]), [['Beli kerusi', 7, '2027-01-05', 3, { 9: 1200, 8: 'XYZ', n0: 'A' }], ['Cat dinding', undefined, undefined, 2, { 8: 'ABC', n0: 'B' }]])
+  assert.deepEqual(r.options, [{ field_id: 8, values: ['XYZ'] }]); assert.deepEqual(r.fields, [{ name: 'Bangunan', kind: 'text' }]); assert.deepEqual(r.notes.map(n => n.k).sort(), ['blank', 'date', 'need'])
+  assert.equal(build(h, body, proj, set, new Set([key('beli  KERUSI')]), PRIORITIES, '2026-12-26').rows.length, 1)
+  const jira = parseCsv('Issue Type,Issue key,Issue id,Summary,Parent id,Assignee,Priority,Status,Labels,Labels,Due date,Created,Resolved\nEpic,A-1,100,Induk,,,Highest,To Do,x,y,,01/Dec/26 9:00 AM,\nBug,A-2,101,Anak,100,mei,Medium,Done,,,26/Dec/26 12:00 AM,02/Dec/26 9:00 AM,20/Dec/26 1:00 PM\nTask,A-3,102,Cucu,A-2,,Low,In Progress,,,,,'), jh = headers(jira, 0), jr = build(jh, jira.slice(1), proj, { ...set, map: guess(jh, jira.slice(1), proj) }, new Set(), PRIORITIES, '2026-12-26')
+  assert.deepEqual(jr.rows.map(x => [x.title, x.parent, x.priority, x.status_id, x.done]), [['Induk', undefined, 3, 1, undefined], ['Anak', 0, 1, 3, '2026-12-20'], ['Cucu', undefined, 0, 2, undefined]]); assert.deepEqual(jr.rows[0].labels, ['x', 'y'])
+  assert.equal(findHeader([['Beli kertas'], ['Hantar laporan']]), -1)
+  assert.equal(locked({ ...proj, can_manage: false, statuses: [{ ...proj.statuses[0], next_ids: [2] }] }), true)
+})
+test('ralat baris import diterjemah sepenuhnya', () => { assert.equal(serverText('en', 'Baris 3: Vendor wajib diisi'), 'Row 3: Vendor is required') })

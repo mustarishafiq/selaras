@@ -11,6 +11,7 @@ import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
+import { MAX_IMPORT } from '../shared/import.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
 
@@ -148,18 +149,20 @@ async function runRules(db: DB, u: User, p: any, iid: number, event: string, sta
     } else await db.q('INSERT INTO comments(item_id,body) VALUES($1,$2)', [iid, r.value])
   }
 }
-async function checkValues(db: DB, p: any, vals: Record<string, any>, all: boolean) {
-  const out: Record<string, any> = {}
-  for (const f of await db.q('SELECT * FROM fields WHERE project_id=$1', [p.id])) {
-    const given = Object.hasOwn(vals, f.id), v = vals[f.id]
-    if (!given && !all) continue
-    if (v === undefined || v === null || v === '') { if (f.required) fail(400, `${f.name} wajib diisi`); if (given) out[f.id] = null; continue }
+const cleanValues = (fields: any[], vals: Record<string, any>) => Object.fromEntries(fields.filter(f => Object.hasOwn(vals, f.id)).map(f => [f.id, vals[f.id] === undefined || vals[f.id] === '' ? null : vals[f.id]]))
+function fieldError(fields: any[], vals: Record<string, any>, all: boolean) {
+  for (const f of fields) {
+    const v = vals[f.id]; if (!Object.hasOwn(vals, f.id) && !all) continue
+    if (v === undefined || v === null || v === '') { if (f.required) return `${f.name} wajib diisi`; continue }
     const ok = f.kind === 'number' || f.kind === 'money' ? typeof v === 'number' : f.kind === 'checkbox' ? typeof v === 'boolean'
       : f.kind === 'select' ? f.options.includes(v) : f.kind === 'date' ? z.iso.date().safeParse(v).success : typeof v === 'string'
-    if (!ok) fail(400, `Nilai ${f.name} tidak sah`)
-    out[f.id] = v
+    if (!ok) return `Nilai ${f.name} tidak sah`
   }
-  return out
+}
+async function checkValues(db: DB, p: any, vals: Record<string, any>, all: boolean) {
+  const fields = await db.q('SELECT * FROM fields WHERE project_id=$1', [p.id]), bad = fieldError(fields, vals, all)
+  if (bad) fail(400, bad)
+  return cleanValues(fields, vals)
 }
 async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof itemPatch>, quiet?: Map<number, any[]>) {
   const { status_id, vals, ...rest } = b
@@ -521,6 +524,60 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     await db.tx(async t => { const q = new Map(); for (const x of b.items) ids.push(await createItem(t, u, p, x, q)); if (b.link) for (let k = 1; k < ids.length; k++) { await t.q('INSERT INTO links VALUES($1,$2)', [ids[k - 1], ids[k]]) }; await notifyBatch(t, u, q) })
     return c.json({ ids })
   })
+  // Import: semua baris masuk atau tiada langsung. Automation tidak dijalankan, dan setiap orang dapat satu alert ringkas sahaja.
+  app.post('/api/projects/:id/import', async c => {
+    const u = c.get('user'), p = await project(db, u, num(c), 'write'), boss = u.role === 'admin' || p.lead_id === u.id; limit('import:' + u.id, 30)
+    if (p.archived) fail(400, 'Project ini sudah diarkibkan')
+    const day = z.iso.date(), b = await body(c, z.object({
+      fields: z.array(z.object({ name, kind: z.enum(['text', 'number', 'date']) })).max(20).default([]), options: z.array(z.object({ field_id: id, values: z.array(z.string().trim().min(1).max(60)).max(50) })).max(50).default([]),
+      rows: z.array(itemPatch.pick({ title: true, description: true, type: true, status_id: true, priority: true, assignee_id: true, start_date: true, due_date: true, points: true, labels: true, blocked: true, sprint_id: true, vals: true }).required({ title: true }).extend({ created: day.optional(), done: day.optional(), parent: z.number().int().min(0).optional() })).min(1, 'Tiada kerja untuk diimport').max(MAX_IMPORT),
+    }))
+    if (!boss && (b.fields.length || b.options.length)) fail(403, 'Hanya admin atau ketua project boleh ubah setting')
+    return c.json(await db.tx(async t => {
+      const n = b.rows.length, [{ first }] = await t.q('UPDATE projects SET next_num=next_num+$2::int WHERE id=$1 RETURNING next_num-$2::int first', [p.id, n])
+      for (const o of b.options) {
+        const [f] = await t.q(`SELECT options FROM fields WHERE id=$1 AND project_id=$2 AND kind='select'`, [o.field_id, p.id]); if (!f) fail(400, 'Field tidak sah')
+        const all = [...new Set([...f.options, ...o.values])]; if (all.length > 50) fail(400, 'Satu field boleh ada 50 pilihan sahaja'); await t.q('UPDATE fields SET options=$1 WHERE id=$2', [JSON.stringify(all), o.field_id])
+      }
+      const made: number[] = []; for (const f of b.fields) made.push((await t.q('INSERT INTO fields(project_id,name,kind,options,required,position) SELECT $1::int,$2,$3,$4,false,coalesce(max(position),-1)+1 FROM fields WHERE project_id=$1::int RETURNING id', [p.id, f.name, f.kind, '[]']))[0].id)
+      const st = await t.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), who = new Set((await people(t, p)).filter(x => x.role !== 'viewer').map(x => x.id)), sp = new Set((await t.q(`SELECT id FROM sprints WHERE project_id=$1 AND state<>'closed'`, [p.id])).map(x => x.id)), fields = await t.q('SELECT * FROM fields WHERE project_id=$1', [p.id])
+      // Tanpa hak ketua, import tidak boleh jadi jalan pintas melepasi kelulusan atau aliran kerja.
+      const strict = !boss && st.some(s => s.needs_approval || s.next_ids), jobs = new Map<number, any[]>(), bad = (k: number, m: string): never => fail(400, `Baris ${k + 1}: ${m}`)
+      const rows = b.rows.map((r, k) => {
+        const s = r.status_id === undefined ? st[0] : st.find(x => x.id === r.status_id) ?? bad(k, 'Status tidak sah')
+        if (strict && s.id !== st[0].id) bad(k, 'Status perlu bermula dari awal kerana project ini ada aliran kelulusan')
+        if (r.type !== undefined && !p.types.includes(r.type)) bad(k, 'Jenis tidak sah'); if (r.assignee_id && !who.has(r.assignee_id)) bad(k, 'Orang ini tiada akses ke project'); if (r.sprint_id && !sp.has(r.sprint_id)) bad(k, 'Sprint tidak sah')
+        if (r.start_date && r.due_date && r.start_date > r.due_date) bad(k, 'Tarikh mula mesti sebelum tarikh siap')
+        if (r.parent !== undefined && (r.parent >= n || r.parent === k || b.rows[r.parent].parent !== undefined)) bad(k, 'Induk tidak sah. Subtask hanya boleh satu aras.')
+        const vals: Record<string, any> = {}; for (const [q, v] of Object.entries(r.vals ?? {})) vals[/^n\d+$/.test(q) ? made[+q.slice(1)] ?? bad(k, 'Field tidak sah') : q] = v
+        const m = fieldError(fields, vals, !boss); if (m) bad(k, m)
+        return { k, num: first + k, title: r.title, description: r.description ?? '', type: r.type ?? p.types[0], status_id: s.id, priority: r.priority ?? 1, assignee_id: r.assignee_id ?? null, start_date: r.start_date ?? null, due_date: r.due_date ?? null, points: r.points ?? null, labels: [...new Set(r.labels ?? [])], blocked: r.blocked || null, sprint_id: r.sprint_id ?? null, vals: cleanValues(fields, vals), created: r.created ?? null, done: r.done ?? null, is_done: s.category === 'done', parent: r.parent ?? null }
+      })
+      const [{ id: batch }] = await t.q('INSERT INTO imports(project_id,user_id,fields) VALUES($1,$2,$3) RETURNING id', [p.id, u.id, JSON.stringify(made)]), noon = (k: string) => `least(now(),(x.${k}+time '12:00') AT TIME ZONE '${TZ}')`
+      const got = await t.q(`INSERT INTO items(project_id,num,title,description,type,status_id,priority,assignee_id,reporter_id,sprint_id,start_date,due_date,points,labels,vals,blocked,rank,created_at,updated_at,done_at,import_id)
+        SELECT $1::int,x.num,x.title,x.description,x.type,x.status_id,x.priority,x.assignee_id,$2::int,x.sprint_id,x.start_date,x.due_date,x.points,x.labels,x.vals,x.blocked,x.num,coalesce(${noon('created')},now()),now(),CASE WHEN x.is_done THEN coalesce(${noon('done')},now()) END,$3::int
+        FROM jsonb_to_recordset($4::jsonb) x(num int,title text,description text,type text,status_id int,priority int,assignee_id int,sprint_id int,start_date date,due_date date,points float8,labels jsonb,vals jsonb,blocked text,created date,done date,is_done boolean) RETURNING id,num`, [p.id, u.id, batch, JSON.stringify(rows)])
+      const at = new Map<number, number>(got.map(x => [x.num - first, x.id])), kids = rows.filter(r => r.parent !== null).map(r => ({ id: at.get(r.k), up: at.get(r.parent!) }))
+      if (kids.length) await t.q('UPDATE items i SET parent_id=x.up FROM jsonb_to_recordset($1::jsonb) x(id int,up int) WHERE i.id=x.id', [JSON.stringify(kids)])
+      await t.q('INSERT INTO followers SELECT id,$2::int FROM items WHERE import_id=$1 UNION SELECT id,assignee_id FROM items WHERE import_id=$1 AND assignee_id IS NOT NULL', [batch, u.id])
+      await t.q(`INSERT INTO activity(item_id,user_id,text) SELECT id,$2::int,'import kerja ini daripada fail' FROM items WHERE import_id=$1`, [batch, u.id])
+      for (const r of rows) if (r.assignee_id && !r.is_done) jobs.set(r.assignee_id, [...jobs.get(r.assignee_id) ?? [], { id: at.get(r.k), text: `Ditugaskan kepada anda: ${p.key}-${r.num} ${r.title}` }])
+      await notifyBatch(t, u, jobs)
+      return { id: batch, n }
+    }))
+  })
+  const LAST = `SELECT m.id,m.created_at,m.user_id,w.name by_name,count(i.id)::int n,count(i.id) FILTER(WHERE i.updated_at>m.created_at OR EXISTS(SELECT 1 FROM comments k WHERE k.item_id=i.id) OR EXISTS(SELECT 1 FROM files k WHERE k.item_id=i.id) OR EXISTS(SELECT 1 FROM items k WHERE k.parent_id=i.id AND k.import_id IS DISTINCT FROM m.id))::int touched
+    FROM imports m JOIN items i ON i.import_id=m.id LEFT JOIN users w ON w.id=m.user_id WHERE m.project_id=$1 AND m.created_at>now()-interval '24 hours' AND ($2::boolean OR m.user_id=$3::int)`
+  app.get('/api/projects/:id/import', async c => { const u = c.get('user'), p = await project(db, u, num(c), 'write'); return c.json((await db.q(LAST + ' GROUP BY m.id,w.name ORDER BY m.id DESC LIMIT 1', [p.id, u.role === 'admin' || p.lead_id === u.id, u.id]))[0] ?? null) })
+  app.delete('/api/projects/:id/import/:iid', async c => {
+    const u = c.get('user'), p = await project(db, u, num(c), 'write'), [m] = await db.q(LAST + ' AND m.id=$4 GROUP BY m.id,w.name', [p.id, u.role === 'admin' || p.lead_id === u.id, u.id, num(c, 'iid')])
+    if (!m) fail(404, 'Import ini sudah dibatalkan atau melebihi 24 jam'); 
+    await db.tx(async t => {
+      await t.q('DELETE FROM items WHERE import_id=$1', [m.id])
+      // Field yang dicipta import ini turut dibuang, kecuali kerja lain sudah menggunakannya.
+      await t.q(`DELETE FROM fields f USING imports m WHERE m.id=$1 AND f.project_id=m.project_id AND m.fields @> to_jsonb(f.id) AND NOT EXISTS(SELECT 1 FROM items i WHERE i.project_id=f.project_id AND coalesce(i.vals->>f.id::text,'')<>'')`, [m.id])
+    }); return c.json({ n: m.n })
+  })
   app.get('/api/schedule', async c => c.json(await db.q(`${ITEM} WHERE i.done_at IS NULL AND NOT p.archived AND ${visible(c.get('user'))} ORDER BY i.rank,i.id LIMIT 2000`)))
   // Semua tarikh berubah sekali gus, atau tiada langsung.
   app.post('/api/schedule', async c => {
@@ -683,7 +740,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     if (z.iso.date().safeParse(q.due).success) { add('i.due_date=?::date', q.due); w.push('i.done_at IS NULL') }
     if (q.state === 'open') w.push('i.done_at IS NULL'); if (q.state === 'done') w.push('i.done_at IS NOT NULL'); if (q.state === 'blocked') w.push('i.blocked IS NOT NULL AND i.done_at IS NULL')
     if (q.state === 'overdue') add('i.done_at IS NULL AND i.due_date<?::date', today())
-    return c.json(await db.q(`${ITEM} WHERE ${w.join(' AND ')} ORDER BY i.updated_at DESC LIMIT 100`, v))
+    return c.json(await db.q(`${ITEM} WHERE ${w.join(' AND ')} ORDER BY i.updated_at DESC LIMIT ${q.semua === '1' ? 5000 : 100}`, v))
   })
   app.get('/api/notifications', async c => {
     const u = c.get('user'), { sql, open } = noticeAccess(u, '$1')

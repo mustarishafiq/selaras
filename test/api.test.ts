@@ -294,3 +294,22 @@ test('warna disimpan ikut orang', async () => {
   await staff('PATCH', '/me', { theme: '#8B3A9E' }); assert.equal((await staff('GET', '/me')).theme, '#8B3A9E'); assert.equal((await admin('GET', '/me')).theme, null)
   await staff('PATCH', '/me', { theme: 'red' }, 400); await staff('PATCH', '/me', { lang: 'ms' }); assert.equal((await staff('GET', '/me')).theme, '#8B3A9E'); await staff('PATCH', '/me', { theme: null }); assert.equal((await staff('GET', '/me')).theme, null)
 })
+test('import: atomik, ikut akses dan kelulusan, satu alert, boleh dibatalkan', async () => {
+  const lead = client(), st = client(); await st('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); const sid = (await st('GET', '/me')).id
+  await lead('POST', '/auth/login', { email: 'a@x.test', password: 'rahsia123' })
+  const p = await mk('umum', 'IMP'), done = p.statuses.at(-1).id, url = `/projects/${p.id}/import`
+  await st('POST', url, { rows: [{ title: 'A' }], fields: [{ name: 'X', kind: 'text' }] }, 403); await outsider('POST', url, { rows: [{ title: 'A' }] }, 404)
+  await admin('POST', url, { rows: [{ title: 'A' }, { title: 'B', status_id: 999999 }] }, 400); assert.equal((await admin('GET', `/projects/${p.id}/items`)).length, 0)
+  await admin('POST', url, { rows: [{ title: 'A' }, { title: 'B', parent: 2 }, { title: 'C', parent: 0 }] }, 400)
+  const before = (await st('GET', '/notifications')).length
+  const r = await admin('POST', url, { fields: [{ name: 'Bangunan', kind: 'text' }], rows: [{ title: 'Induk', created: '2026-01-02', labels: ['a', 'a'], assignee_id: sid, due_date: '2020-01-01', vals: { n0: 'Blok A' } }, { title: 'Anak', parent: 0, assignee_id: sid }, { title: 'Siap', status_id: done, done: '2026-02-03', assignee_id: sid }, { title: 'D', assignee_id: sid }] })
+  const l = await admin('GET', `/projects/${p.id}/items`), f = (await admin('GET', `/projects/${p.id}`)).fields.at(-1); assert.equal(r.n, 4)
+  assert.deepEqual(l.map((i: any) => i.code), ['IMP-1', 'IMP-2', 'IMP-3', 'IMP-4']); assert.equal(l[0].vals[f.id], 'Blok A'); assert.deepEqual(l[0].labels, ['a']); assert.equal(l[1].parent_id, l[0].id); assert.match(l[2].done_at, /^2026-02-03/); assert.match(l[0].created_at, /^2026-01-02/)
+  assert.equal((await st('GET', '/notifications')).length, before + 1); await runAlerts(db); assert.equal((await st('GET', '/notifications')).filter((n: any) => n.kind === 'overdue' && l.some((i: any) => i.id === n.item_id)).length, 0)
+  assert.equal((await admin('POST', `/projects/${p.id}/items`, { title: 'Lepas' })).code, 'IMP-5')
+  await admin('PATCH', `/items/${l[3].id}`, { title: 'D2' }); assert.equal((await admin('GET', url)).touched, 1); assert.equal(await st('GET', url), null)
+  await st('DELETE', `${url}/${r.id}`, undefined, 404); await admin('DELETE', `${url}/${r.id}`); assert.deepEqual((await admin('GET', `/projects/${p.id}/items`)).map((i: any) => i.title), ['Lepas']); assert.ok(!(await admin('GET', `/projects/${p.id}`)).fields.some((x: any) => x.name === 'Bangunan')); await admin('DELETE', `${url}/${r.id}`, undefined, 404)
+  // Staff tidak boleh import terus ke status yang perlu kelulusan atau tinggalkan field wajib.
+  const q = await mk('finance', 'IMF', 'org'), v = { [q.fields[0].id]: 5 }; await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T', vals: v, status_id: q.statuses[2].id }] }, 400); await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T' }] }, 400); await st('POST', `/projects/${q.id}/import`, { rows: [{ title: 'T', vals: v }] })
+  const t = Date.now(); assert.equal((await admin('POST', url, { rows: Array.from({ length: 2000 }, (_, k) => ({ title: 'Kerja ' + k, assignee_id: sid })) })).n, 2000); assert.ok(Date.now() - t < 8000)
+})
