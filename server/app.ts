@@ -10,6 +10,8 @@ import { addDays, today, TZ, type DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { order, viewRoutes, where } from './views.ts'
+import { clean } from '../shared/filter.ts'
 import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
 import { MAX_IMPORT } from '../shared/import.ts'
@@ -733,17 +735,10 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     })
   })
   app.get('/api/search', async c => {
-    const u = c.get('user'), q = c.req.query(), w = [visible(u)], v: unknown[] = []
-    const add = (sql: string, x: unknown) => { v.push(x); w.push(sql.replaceAll('?', `$${v.length}`)) }
-    if (q.q) add(`(i.title ILIKE ? OR i.description ILIKE ? OR p.key||'-'||i.num ILIKE ? OR i.labels::text ILIKE ?)`, `%${q.q.slice(0, 200).replace(/[\\%_]/g, '\\$&')}%`)
-    if (/^\d{1,9}$/.test(q.project ?? '')) add('p.id=?', +q.project!)
-    if (q.assignee === 'none') w.push('i.assignee_id IS NULL'); else if (/^\d{1,9}$/.test(q.assignee ?? '')) add('i.assignee_id=?', +q.assignee!)
-    if (/^[0-3]$/.test(q.priority ?? '')) add('i.priority=?', +q.priority!)
-    if (z.iso.date().safeParse(q.due).success) { add('i.due_date=?::date', q.due); w.push('i.done_at IS NULL') }
-    if (q.state === 'open') w.push('i.done_at IS NULL'); if (q.state === 'done') w.push('i.done_at IS NOT NULL'); if (q.state === 'blocked') w.push('i.blocked IS NOT NULL AND i.done_at IS NULL')
-    if (q.state === 'overdue') add('i.done_at IS NULL AND i.due_date<?::date', today())
-    return c.json(await db.q(`${ITEM} WHERE ${w.join(' AND ')} ORDER BY i.updated_at DESC LIMIT ${q.semua === '1' ? 5000 : 100}`, v))
+    const u = c.get('user'), f = clean(c.req.query()), v: unknown[] = []
+    return c.json(await db.q(`${ITEM} WHERE ${visible(u)} AND ${where(f, u.id, v)} ORDER BY ${order(f)} LIMIT ${c.req.query('semua') === '1' ? 5000 : 100}`, v))
   })
+  viewRoutes(app, { db, fail, body, num, visible })
   app.get('/api/notifications', async c => {
     const u = c.get('user'), { sql, open } = noticeAccess(u, '$1')
     return c.json(await db.q(`SELECT n.*,${open} openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.org_id=$2 AND ${sql} ORDER BY n.id DESC LIMIT 60`, [u.id, u.org_id]))

@@ -7,7 +7,7 @@ import { addDays, DAYS, dow, me, MONTHS, short } from './lib.ts'
 import { CloseCtx, Sheet } from './ui.tsx'
 
 // Kotak terapung: di sebelah butang pada desktop, panel bawah pada phone.
-function Pop({ at, onClose, label, className = '', children }: { at: HTMLElement; onClose: () => void; label: string; className?: string; children: ReactNode }) {
+export function Pop({ at, onClose, label, className = '', children }: { at: HTMLElement; onClose: () => void; label: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const e = ref.current!; e.showPopover()
@@ -20,7 +20,7 @@ function Pop({ at, onClose, label, className = '', children }: { at: HTMLElement
   return createPortal(<div ref={ref} popover="auto" role="dialog" aria-label={label} className={'pop ' + className} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose() }}>{children}</div>, at.closest('dialog') ?? document.body)
 }
 // Klik luar menutup kotak dahulu, jadi klik pada butang yang sama tidak patut membukanya semula.
-function usePop() {
+export function usePop() {
   const [at, setAt] = useState<HTMLElement | null>(null), btn = useRef<HTMLButtonElement>(null), was = useRef(false)
   return { at, btn, down: () => { was.current = !!at }, open: () => { if (!was.current) setAt(btn.current); was.current = false }, close: () => setAt(null), pick: () => { setAt(null); btn.current?.focus({ preventScroll: true }) } }
 }

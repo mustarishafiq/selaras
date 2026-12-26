@@ -47,6 +47,7 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `shared/i18n.ts` terjemahan. BM ialah bahasa sumber; ujian gagal kalau ada teks `T('...')` tanpa terjemahan Inggeris
 - `shared/sheet.ts` baca dan tulis .xlsx dan CSV tanpa pustaka luar
 - `shared/import.ts` padankan lajur, tarikh, status dan orang untuk import
+- `server/views.ts`, `shared/filter.ts` tapisan dan carian
 - `server/repeats.ts`, `shared/repeat.ts` kerja berulang
 - `shared/plan.ts` kiraan auto jadual, langkau cuti dan anjakan kerja berpaut
 - `shared/holidays.ts` cadangan cuti persekutuan. Tambah senarai tahun baru di sini setiap tahun selepas pengumuman rasmi
@@ -71,6 +72,14 @@ Menu tiga titik pada project, atau baris "Ulang" dalam sesuatu kerja. Diperiksa 
 - Harian, mingguan (pilih hari), bulanan dan tahunan: tarikh tetap, hari terakhir, atau contohnya Isnin pertama. Tarikh yang jatuh pada cuti boleh dikekalkan, diawalkan, dilewatkan atau dilangkau.
 - `{bulan}`, `{tahun}` dan `{tarikh}` dalam tajuk diganti ikut giliran.
 - Kalau server lama tutup, hanya giliran terbaru dicipta. Kalau jadual tak boleh dicipta (contohnya ada field wajib baru), ia dihentikan dan pencipta serta ketua project diberitahu.
+
+## Tapisan disimpan
+
+Halaman "Cari kerja" boleh tapis ikut project, orang, tarikh, keadaan dan keutamaan, setiap satu dengan beberapa pilihan. Tapisan boleh disimpan dengan nama dan warna, ditunjuk di menu, atau dikongsi dengan syarikat.
+
+- Kiraan dan senarai sentiasa ikut akses orang yang membuka, termasuk untuk tapisan yang dikongsi.
+- "Saya" dalam tapisan yang dikongsi bermaksud orang yang membukanya.
+- Pencipta dan admin boleh ubah atau padam tapisan yang dikongsi. Had 50 tapisan setiap orang.
 
 ## Import dan export
 

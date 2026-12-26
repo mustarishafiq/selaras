@@ -65,6 +65,9 @@ CREATE INDEX IF NOT EXISTS items_repeat ON items(repeat_id) WHERE repeat_id IS N
 CREATE TABLE IF NOT EXISTS imports(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, fields jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE items ADD COLUMN IF NOT EXISTS import_id int REFERENCES imports ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS items_import ON items(import_id) WHERE import_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS views(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, name text NOT NULL, color text NOT NULL, query jsonb NOT NULL, shared boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS views_org ON views(org_id);
+CREATE TABLE IF NOT EXISTS view_pins(view_id int NOT NULL REFERENCES views ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(view_id,user_id));
 CREATE TABLE IF NOT EXISTS tickets(hash text PRIMARY KEY, kind text NOT NULL, data jsonb NOT NULL, tries int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL);
 `
 const DATE = 1082

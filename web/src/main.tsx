@@ -1,5 +1,5 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Link, Route, Switch, useLocation, useSearch } from 'wouter'
@@ -7,17 +7,17 @@ import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Search as 
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
 import { setTheme } from './theme.ts'
-import { Auth, Join } from './auth.tsx'
-import { act, qc, useGet } from './lib.ts'
+import { act, api, qc, toast, useGet } from './lib.ts'
 import { Asker, Menu, type MenuItem } from './controls.tsx'
 import { Empty, LangPick, Face, Loading, Private, Problem, Sheet, Toasts, Weave } from './ui.tsx'
-import { Home, NewProject, Notices, Overview, People, Requests, Search } from './pages.tsx'
+import { Home, NewProject, Notices, Overview, People, Requests } from './pages.tsx'
 import { ProjectPage, Projects } from './project.tsx'
-import { HolidayPage } from './holidays.tsx'
-import { Account, Reset } from './account.tsx'
+import { Mark, Search, viewHref } from './find.tsx'
 import { SchedulePage } from './schedule.tsx'
 import { ItemSheet, NewItem } from './item.tsx'
 
+const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.HolidayPage }))), Account = lazy(() => import('./account.tsx').then(m => ({ default: m.Account }))), Reset = lazy(() => import('./account.tsx').then(m => ({ default: m.Reset })))
+const Auth = lazy(() => import('./auth.tsx').then(m => ({ default: m.Auth }))), Join = lazy(() => import('./auth.tsx').then(m => ({ default: m.Join })))
 type Nav = readonly [string, string, any]
 const MAIN: Nav[] = [['/', T('Kerja saya'), HomeI], ['/jadual', T('Jadual'), CalendarRange], ['/pantau', T('Pantau'), Eye], ['/permohonan', T('Permohonan'), Inbox]]
 const ORG: Nav[] = [['/ahli', T('Ahli'), Users], ['/cuti', T('Cuti'), Palmtree]]
@@ -34,7 +34,7 @@ function App() {
 function Shell({ u }: { u: any }) {
   const [path, go] = useLocation(), search = useSearch(), sp = new URLSearchParams(search), kid = Number(sp.get('kerja')) || null
   const [add, setAdd] = useState<number | true | null>(null), [np, setNp] = useState(false), [bell, setBell] = useState(false), [more, setMore] = useState(false), [mini, setMini] = useState(localStorage.getItem('mini') === '1'), [find, setFind] = useState('')
-  const { data: ps = [] } = useGet('/projects'), { data: ns = [] } = useGet('/notifications', 30_000), unread = ns.filter((n: any) => !n.read_at).length
+  const { data: ps = [] } = useGet('/projects'), { data: ns = [] } = useGet('/notifications', 30_000), { data: vs } = useGet('/views', 60_000), pins = (vs?.views ?? []).filter((v: any) => v.pinned), at = path === '/cari' ? sp.get('v') : null, unread = ns.filter((n: any) => !n.read_at).length
   const open = (id: number) => { sp.set('kerja', String(id)); go(`${path}?${sp}`) }, close = () => { sp.delete('kerja'); go(sp.size ? `${path}?${sp}` : path, { replace: true }) }
   // Bahasa ikut akaun, jadi ia sama pada semua peranti.
   useEffect(() => { if (u.lang) setLang(u.lang); else act('PATCH', '/me', { lang: chosen() ?? lang }) }, [])
@@ -48,7 +48,7 @@ function Shell({ u }: { u: any }) {
   if (swap) return <Loading />
   const on = (h: string) => h === '/' ? path === '/' : path.startsWith(h) || (h === '/project' && path.startsWith('/p/')), write = u.role !== 'viewer'
   const bellB = <button className="icon bell" onClick={() => setBell(true)} aria-label={T('Alert, {0} belum dibaca', unread)}><Bell />{unread > 0 && <b>{unread > 9 ? '9+' : unread}</b>}</button>
-  const leave = async () => { await act('POST', '/auth/logout'); setTheme(null); sessionStorage.removeItem('ke'); location.href = '/' }, swapTo = async (id: number) => { await act('POST', '/auth/switch', { org_id: id }); location.href = '/' }
+  const leave = async () => { try { await api('POST', '/auth/logout') } catch (e: any) { if (e.status !== 401) return toast(TS(e.message), true) } setTheme(null); sessionStorage.removeItem('ke'); location.href = '/' }, swapTo = async (id: number) => { await act('POST', '/auth/switch', { org_id: id }); location.href = '/' }
   const orgs: MenuItem[] = u.orgs.map((o: any) => ({ label: o.name, icon: <Building2 />, now: o.id === u.org_id, on: () => { if (o.id !== u.org_id) swapTo(o.id) } }))
   const other = lang === 'ms' ? 'en' : 'ms', acc: MenuItem[] = [{ label: T('Akaun saya'), icon: <UserCog />, href: '/akaun' }, { label: other === 'en' ? 'Switch to English' : 'Tukar ke Bahasa Melayu', icon: <Languages />, on: async () => { await act('PATCH', '/me', { lang: other }); setLang(other) } }, { label: T('Log keluar'), icon: <LogOut />, on: leave }]
   const here = Number(/^\/p\/(\d+)/.exec(path)?.[1]) || null, live = ps.filter((p: any) => !p.archived), list = live.filter((p: any) => p.name.toLowerCase().includes(find.toLowerCase()))
@@ -57,18 +57,19 @@ function Shell({ u }: { u: any }) {
     <aside className="side">
       <div className="side-top"><Link href="/" className="brand" title={T('Kerja saya')}><img src="/icon.svg" alt="" width="36" height="36" /><span>Selaras<small>{u.org_name}</small></span></Link><button className="icon" aria-label={mini ? T('Luaskan menu') : T('Kecilkan menu')} title={mini ? T('Luaskan menu') : T('Kecilkan menu')} onClick={() => { localStorage.setItem('mini', mini ? '0' : '1'); setMini(!mini) }}>{mini ? <PanelLeftOpen /> : <PanelLeftClose />}</button></div>
       {orgs.length > 1 && <Menu className="side-org" label={T('Tukar syarikat')} items={orgs} trigger={<><Building2 /><span>{u.org_name}</span><ChevronsUpDown /></>} />}
-      <div className="side-find"><Link href="/cari" title={T('Cari kerja')} aria-current={on('/cari') ? 'page' : undefined}><SearchI /><span>{T('Cari kerja')}</span><kbd>/</kbd></Link>{bellB}</div>
+      <div className="side-find"><Link href="/cari" title={T('Cari kerja')} aria-current={on('/cari') && !pins.some((v: any) => String(v.id) === at) ? 'page' : undefined}><SearchI /><span>{T('Cari kerja')}</span><kbd>/</kbd></Link>{bellB}</div>
       {write && <button className="btn sun" title={mini ? T('Kerja baru') : undefined} aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus size={19} /><span>{T('Kerja baru')}</span></button>}
       <nav aria-label={T('Menu utama')}>{MAIN.map(link)}</nav>
+      {pins.length > 0 && <nav className="side-v" aria-label={T('Senarai tapisan')}>{pins.map((v: any) => <Link key={v.id} href={viewHref(v.query, v.id)} title={v.name} aria-current={at === String(v.id) ? 'page' : undefined}><Mark color={v.color} /><span>{v.name}</span>{v.count > 0 && <b>{v.count}</b>}</Link>)}</nav>}
       <section className="side-p"><header><Link href="/project" aria-current={path === '/project' ? 'page' : undefined} title={T('Semua project')}><FolderKanban /><span>{PROJ[1]}</span></Link>{write && <button className="icon" aria-label={T('Project baru')} title={T('Project baru')} onClick={() => setNp(true)}><Plus /></button>}</header>
         {live.length > 8 && <input type="search" aria-label={T('Tapis project')} placeholder={T('Tapis project')} value={find} onChange={e => setFind(e.target.value)} />}
         <nav aria-label={T('Project')}>{list.map((p: any) => <Link key={p.id} href={`/p/${p.id}`} title={p.name} aria-current={here === p.id ? 'page' : undefined}><Weave seed={p.key} color={p.color} size={24} /><span>{p.name}</span>{p.visibility === 'private' && <Private />}{p.overdue > 0 && <b title={T('{0} lewat', p.overdue)}>{p.overdue}<span className="sr">{T('{0} lewat', p.overdue)}</span></b>}</Link>)}{!live.length && <p>{T('Belum ada project')}</p>}</nav></section>
       <nav className="side-end" aria-label={T('Syarikat')}>{ORG.map(link)}</nav>
       <Menu className="side-me" label={T('Menu akaun')} items={acc} trigger={<><Face name={u.name} id={u.id} size={34} /><span>{u.name}<small>{u.email}</small></span><ChevronsUpDown /></>} /></aside>
     <header className="top"><Link href="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Selaras</Link><Link href="/cari" className="icon" aria-label={T('Cari')}><SearchI /></Link>{bellB}</header>
-    <main className="main"><Switch>
+    <main className="main"><Suspense fallback={<Loading />}><Switch>
       <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/ahli"><People /></Route>
-      <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></main>
+      <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></Suspense></main>
     <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/pantau', '/permohonan', '/ahli', '/cuti', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
     {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun, warna dan log masuk')}</small></span></Link>
       <nav className="more-grid" aria-label={T('Menu utama')}>{[MAIN[2], MAIN[3], ...ORG].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} onClick={() => setMore(false)}><I />{l}</Link>)}</nav>
@@ -77,4 +78,4 @@ function Shell({ u }: { u: any }) {
     {bell && <Notices onClose={() => setBell(false)} open={open} />}{add && <NewItem pid={add === true ? undefined : add} onClose={() => setAdd(null)} />}{np && <NewProject onClose={() => setNp(false)} />}{kid && <ItemSheet key={kid} id={kid} onClose={close} open={open} />}
   </div>
 }
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><App /><Asker /><Toasts /></QueryClientProvider>)
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><Suspense fallback={<Loading />}><App /></Suspense><Asker /><Toasts /></QueryClientProvider>)

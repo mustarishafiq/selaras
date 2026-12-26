@@ -336,3 +336,23 @@ test('kerja berulang: cipta tepat masa sekali sahaja, akses, ralat dan jeda', as
   const [r] = (await admin('GET', url)).filter((x: any) => x.id === r2); assert.equal(r.enabled, false); assert.equal(r.error, 'Kod wajib diisi'); assert.ok((await st('GET', '/notifications')).some((n: any) => n.kind === 'repeat'))
   await st('PATCH', `/repeats/${r2}`, { enabled: true }, 400)
 })
+test('tapisan disimpan: kiraan ikut akses, kongsi, sematan dan hak ubah', async () => {
+  const st = client(); await st('POST', '/auth/login', { email: 'staf@kerja.test', password: 'rahsia123' }); const sid = (await st('GET', '/me')).id
+  const p = await mk('umum', 'TAP'), q = await mk('umum', 'TPR', 'private'), url = (x: any) => `/projects/${x.id}/items`, d = today()
+  const a = await admin('POST', url(p), { title: 'Lewat', due_date: addDays(d, -2), assignee_id: sid, priority: 3 }); await admin('POST', url(p), { title: 'Minggu', due_date: addDays(d, 6), assignee_id: adminId }); await admin('POST', url(p), { title: 'Lepas', due_date: addDays(d, 7) }); await admin('POST', url(q), { title: 'Sulit', due_date: addDays(d, -1) })
+  const find = async (j: any, s: string) => (await j('GET', `/search?${s}`)).map((i: any) => i.title).sort(), pq = `project=${p.id},${q.id}`
+  assert.deepEqual(await find(admin, `${pq}&when=overdue`), ['Lewat', 'Sulit']); assert.deepEqual(await find(st, `${pq}&when=overdue`), ['Lewat']); assert.deepEqual(await find(admin, `${pq}&state=overdue`), ['Lewat', 'Sulit'])
+  assert.deepEqual(await find(admin, `${pq}&when=week`), ['Minggu']); assert.deepEqual(await find(st, `${pq}&assignee=me`), ['Lewat']); assert.deepEqual(await find(admin, `${pq}&assignee=me,none&when=month`), ['Lepas', 'Minggu']); assert.deepEqual(await find(admin, `${pq}&priority=3,2`), ['Lewat'])
+  const v = { name: 'Lewat', color: '#D0401F', query: { project: `${q.id},${p.id}`, when: 'overdue', buang: 'x' }, shared: false, pinned: true }
+  await admin('POST', '/views', { ...v, query: { sort: 'due' } }, 400); await admin('POST', '/views', { ...v, color: 'red' }, 400)
+  const { id } = await admin('POST', '/views', v), see = async (j: any) => (await j('GET', '/views')).views.find((x: any) => x.id === id)
+  let x = await see(admin); assert.equal(x.count, 2); assert.equal(x.pinned, true); assert.equal(x.query.buang, undefined); assert.equal(await see(st), undefined); await st('PUT', `/views/${id}/pin`, { on: true }, 404)
+  await admin('PATCH', `/views/${id}`, { shared: true }); x = await see(st); assert.equal(x.count, 1); assert.equal(x.can_edit, false); assert.equal(x.pinned, false)
+  await st('PUT', `/views/${id}/pin`, { on: true }); assert.equal((await see(st)).pinned, true); await st('PATCH', `/views/${id}`, { name: 'x' }, 403); await st('DELETE', `/views/${id}`, undefined, 403)
+  await outsider('PATCH', `/views/${id}`, { name: 'x' }, 404); assert.equal(await see(outsider), undefined)
+  await admin('PATCH', `/items/${a.id}`, { status_id: p.statuses.at(-1).id }); assert.equal((await see(st)).count, 0)
+  await admin('PATCH', `/views/${id}`, { shared: false }); await admin('PATCH', `/views/${id}`, { shared: true }); assert.equal((await see(st)).pinned, false)
+  // Admin boleh urus tapisan yang dikongsi orang lain, tetapi tidak nampak yang peribadi.
+  const s = await st('POST', '/views', { ...v, name: 'Staff' }); await admin('DELETE', `/views/${s.id}`, undefined, 404); await st('PATCH', `/views/${s.id}`, { shared: true }); await admin('DELETE', `/views/${s.id}`)
+  assert.equal((await st('GET', '/views')).quick.mine, (await st('GET', '/search?assignee=me&state=open&semua=1')).length)
+})

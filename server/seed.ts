@@ -1,4 +1,5 @@
 // Data contoh. Semua nama rekaan. Hanya berjalan pada database kosong.
+import { COLORS } from '../shared/templates.ts'
 import { addDays, openDb, today } from './db.ts'
 import { createItem, createProject, hashPassword, type User } from './app.ts'
 const db = await openDb()
@@ -42,6 +43,11 @@ await db.tx(async t => {
   for (const [x, y] of [[3, 4], [4, 5]]) await t.q(`INSERT INTO links SELECT a.id,b.id FROM items a JOIN items b ON b.project_id=a.project_id JOIN projects p ON p.id=a.project_id WHERE p.key='WEB' AND a.num=$1 AND b.num=$2`, [x, y])
   await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=4 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 3), addDays(d, 6)])
   await t.q(`UPDATE items SET start_date=$1,due_date=$2 WHERE num=5 AND project_id=(SELECT id FROM projects WHERE key='WEB')`, [addDays(d, 9), addDays(d, 12)])
+  // Contoh tapisan: satu dikongsi, satu milik Aina.
+  const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0], hr = await pid('HR'), fin = await pid('FIN')
+  for (const [name, color, query, shared] of [['Admin & kewangan', COLORS[4], { project: [hr.id, fin.id].sort().join(','), state: 'open', sort: 'due' }, true], ['Team gudang lewat', COLORS[3], { assignee: [aina.id, danial.id].sort().join(','), when: 'overdue', sort: 'due' }, false]] as const) {
+    const [v] = await t.q('INSERT INTO views(org_id,user_id,name,color,query,shared) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [hr.org_id, aina.id, name, color, JSON.stringify(query), shared]); await t.q('INSERT INTO view_pins VALUES($1,$2)', [v.id, aina.id])
+  }
   await t.q('DELETE FROM notifications')
 })
 console.log('Siap. Log masuk: aina@contoh.test (admin) atau danial@contoh.test (staff), password demo12345')
