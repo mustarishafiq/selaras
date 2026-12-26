@@ -8,6 +8,7 @@ const same = new Set(['Task', 'Feature', 'Bug', 'Epic', 'Backlog', 'Review', 'Te
 test('semua teks antara muka ada terjemahan Inggeris', () => {
   const miss = new Set<string>()
   for (const f of readdirSync('web/src').filter(f => /\.tsx?$/.test(f))) for (const m of readFileSync('web/src/' + f, 'utf8').matchAll(/\bT\('((?:[^'\\]|\\.)*)'/g)) { const k = m[1].replace(/\\'/g, "'"); if (!Object.hasOwn(EN, k)) miss.add(k) }
+  for (const m of readFileSync('server/mail.ts', 'utf8').matchAll(/\btr\('([^']*)'/g)) if (!Object.hasOwn(EN, m[1])) miss.add(m[1])
   for (const s of [...VIEWS.map(v => v[1]), ...PRIORITIES]) if (!Object.hasOwn(EN, s) && !same.has(s)) miss.add(s)
   for (const t of TEMPLATES) for (const s of [t.name, t.about, t.itemName, ...t.types, ...t.statuses.map(x => x.name), ...t.fields.flatMap(f => [f.name, ...f.options ?? []])]) if (!Object.hasOwn(TPL, s) && !same.has(s)) miss.add(s)
   assert.deepEqual([...miss], [])

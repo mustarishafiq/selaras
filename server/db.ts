@@ -39,6 +39,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON approvals(item_id) WHERE state=
 CREATE TABLE IF NOT EXISTS rules(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, event text NOT NULL CHECK(event IN('created','status')), status_id int REFERENCES statuses ON DELETE CASCADE, action text NOT NULL CHECK(action IN('assign','priority','due_in','comment')), value text NOT NULL, enabled boolean NOT NULL DEFAULT true);
 CREATE TABLE IF NOT EXISTS notifications(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, item_id int REFERENCES items ON DELETE CASCADE, kind text NOT NULL, text text NOT NULL, dedupe text UNIQUE, read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS notif_user ON notifications(user_id,org_id,id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail text NOT NULL DEFAULT 'important' CHECK(mail IN('important','all','off'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mailed_at timestamptz;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS mailed_at timestamptz;
+CREATE INDEX IF NOT EXISTS notif_mail ON notifications(created_at) WHERE mailed_at IS NULL AND read_at IS NULL;
+CREATE TABLE IF NOT EXISTS resets(token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, org_id int REFERENCES orgs ON DELETE CASCADE, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recipient text NOT NULL, subject text NOT NULL, body text NOT NULL, html text NOT NULL, attempts int NOT NULL DEFAULT 0, next_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS files(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, name text NOT NULL, mime text NOT NULL, size int NOT NULL, key text NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS files_item ON files(item_id);
+CREATE TABLE IF NOT EXISTS trash(key text PRIMARY KEY);
+CREATE OR REPLACE FUNCTION trash_file() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO trash VALUES(OLD.key) ON CONFLICT DO NOTHING; RETURN NULL; END $$;
+CREATE OR REPLACE TRIGGER files_trash AFTER DELETE ON files FOR EACH ROW EXECUTE FUNCTION trash_file();
 `
 const DATE = 1082
 

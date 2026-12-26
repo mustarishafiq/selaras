@@ -7,10 +7,10 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "concurrently -k -n api,web \"node --watch server/index.ts\" \"vite web\"",
+    "dev": "concurrently -k -n api,web \"node --watch --env-file-if-exists=.env server/index.ts\" \"vite web\"",
     "build": "tsc --noEmit && vite build web",
-    "start": "node server/index.ts",
-    "seed": "node server/seed.ts",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "seed": "node --env-file-if-exists=.env server/seed.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -21,6 +21,7 @@
     "@tanstack/react-query": "^5.108.10",
     "hono": "^5.0.6",
     "lucide-react": "^1.96.0",
+    "nodemailer": "^11.4.0",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

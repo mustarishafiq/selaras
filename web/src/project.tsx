@@ -1,7 +1,7 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useState, type CSSProperties } from 'react'
 import { Link, useLocation } from 'wouter'
-import { ChevronLeft, ChevronRight, Plus, Settings, MessageSquare, ListTree, Play, Flag } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Settings, MessageSquare, ListTree, Paperclip, Play, Flag } from 'lucide-react'
 import { PRIORITIES, VIEWS } from '../../shared/templates.ts'
 import { act, addDays, DAYS, dow, me, MONTHS, patchItem, short, useGet } from './lib.ts'
 import { AssigneePick, DuePick, Empty, Flags, Loading, Prio, Private, Problem, Row, Sheet, StatusPill, Weave } from './ui.tsx'
@@ -28,7 +28,7 @@ export const Card = ({ i, p, open, drag }: { i: any; p: any; open: (id: number) 
   <div className="card-top"><span className="code">{i.code}</span>{i.type !== p.types[0] && <span className="type">{i.type}</span>}<Prio n={i.priority} /></div>
   <button className="card-title" onClick={e => { e.stopPropagation(); open(i.id) }}>{i.title}</button>
   {(i.labels.length > 0 || i.blocked || i.pending || i.waiting) && <div className="chips"><Flags i={i} />{i.labels.map((l: string) => <span key={l} className="label">{l}</span>)}</div>}
-  <div className="card-foot"><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><span className="meta">{i.kids > 0 && <span title="Subtask"><ListTree size={14} />{i.kids_done}/{i.kids}</span>}{i.comment_count > 0 && <span title={T('Komen')}><MessageSquare size={14} />{i.comment_count}</span>}</span><AssigneePick item={i} p={p} /></div>
+  <div className="card-foot"><StatusPill item={i} p={p} /><DuePick item={i} write={p.can_write} /><span className="meta">{i.kids > 0 && <span title="Subtask"><ListTree size={14} />{i.kids_done}/{i.kids}</span>}{i.file_count > 0 && <span title={T('Fail')}><Paperclip size={14} />{i.file_count}</span>}{i.comment_count > 0 && <span title={T('Komen')}><MessageSquare size={14} />{i.comment_count}</span>}</span><AssigneePick item={i} p={p} /></div>
 </article>
 function Board({ p, items, open }: V) {
   const [group, setGroup] = useState('status'), [over, setOver] = useState<any>(null), active = p.modules.includes('sprint') && p.sprints.find((s: any) => s.state === 'active')

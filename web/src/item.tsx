@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Bell, BellOff, Trash2, Check, X, Ban, Plus } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, ago, me, patchItem, toast, useGet } from './lib.ts'
+import { Files, PickFiles, upload } from './files.tsx'
 import { AssigneePick, DuePick, Face, FieldInput, Loading, Problem, Row, Sheet, StatusPill } from './ui.tsx'
 
 export function ApprovalBox({ id, text, onDone }: { id: number; text: string; onDone?: () => void }) {
@@ -27,6 +28,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {i.approval && (i.approval.can_decide ? <ApprovalBox id={i.approval.id} text={T('{0} minta kelulusan untuk {1}.', i.approval.requested_name ?? T('Seseorang'), i.approval.status_name)} /> : <div className="approve"><p>{T('Menunggu kelulusan untuk')} {i.approval.status_name}.</p></div>)}
         {i.blocked && <div className="blockbox"><Ban size={18} /><p>{i.blocked}</p>{w && <button className="btn ghost" onClick={() => patchItem(id, { blocked: null })}>{T('Dah selesai')}</button>}</div>}
         <textarea className="desc" aria-label={T('Penerangan')} placeholder={w ? T('Tambah penerangan') : T('Tiada penerangan')} readOnly={!w} value={desc} onChange={e => setDesc(e.target.value)} onBlur={() => desc !== i.description && patchItem(id, { description: desc })} />
+        <Files i={i} write={w} manage={p.can_manage} />
         {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
           {w && <LinkAdd i={i} />}</section>}
         {!i.parent_id && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
@@ -63,12 +65,13 @@ export function NewItem({ onClose, pid }: { onClose: () => void; pid?: number })
   const { data: ps } = useGet('/projects'), can = (ps ?? []).filter((x: any) => !x.archived)
   const [sel, setSel] = useState<number | null>(pid ?? (Number(localStorage.getItem('last')) || null)), cur = can.find((x: any) => x.id === sel) ? sel : can[0]?.id
   const { data: p } = useGet(cur ? `/projects/${cur}` : null)
-  const [title, setTitle] = useState(''), [who, setWho] = useState(''), [d, setD] = useState(''), [type, setType] = useState(''), [vals, setVals] = useState<Record<string, any>>({}), [busy, setBusy] = useState(false)
+  const [title, setTitle] = useState(''), [who, setWho] = useState(''), [d, setD] = useState(''), [type, setType] = useState(''), [vals, setVals] = useState<Record<string, any>>({}), [busy, setBusy] = useState(false), [fs, setFs] = useState<File[]>([])
   const req = p?.fields.filter((f: any) => f.required) ?? []
   if (ps && !can.length) return <Sheet title={T('Kerja baru')} onClose={onClose}><p>{T('Buat project dahulu, kemudian tambah kerja di dalamnya.')}</p></Sheet>
   return <Sheet title={T('{0} baru', p?.item_name ?? T('Kerja'))} onClose={onClose}><form className="stack" onSubmit={async e => {
     e.preventDefault(); setBusy(true)
     const r = await act('POST', `/projects/${cur}/items`, { title, assignee_id: +who || null, due_date: d || null, ...(p.types.includes(type) ? { type } : {}), vals: Object.fromEntries(Object.entries(vals).filter(([k]) => p.fields.some((f: any) => String(f.id) === k))) })
+    if (r && fs.length) await upload(r.id, fs)
     setBusy(false); if (r) { localStorage.setItem('last', String(cur)); toast(T('{0} ditambah', r.code)); onClose() }
   }}>
     <Row label={T('Tajuk')}><input autoFocus required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder={T('Apa yang perlu dibuat?')} /></Row>
@@ -76,5 +79,6 @@ export function NewItem({ onClose, pid }: { onClose: () => void; pid?: number })
     <div className="two"><Row label={T('Tugaskan kepada')}><select value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Belum pasti')}</option>{p?.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row><Row label={T('Tarikh siap')}><input type="date" value={d} onChange={e => setD(e.target.value)} /></Row></div>
     {p?.types.length > 1 && <Row label={T('Jenis')}><select value={type || p.types[0]} onChange={e => setType(e.target.value)}>{p.types.map((t: string) => <option key={t}>{t}</option>)}</select></Row>}
     {req.map((f: any) => <div className="row" key={f.id}><span>{f.name} *</span><FieldInput f={f} value={vals[f.id]} onChange={v => setVals(s => ({ ...s, [f.id]: v }))} /></div>)}
+    <PickFiles files={fs} set={setFs} />
     <button className="btn big" disabled={busy || !title.trim() || !p}>{T('Tambah')}</button></form></Sheet>
 }

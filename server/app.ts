@@ -7,18 +7,20 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { addDays, today, TZ, type DB } from './db.ts'
+import type { Mailer } from './mail.ts'
+import { cleanName, MAX_MB, mimeOf, ORG_GB, store, TooBig, type Store } from './files.ts'
 import { push, type Cal } from '../shared/plan.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
 
-export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; org_id: number; org_name: string }
+export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; org_id: number; org_name: string; lang?: string | null }
 type Env = { Variables: { user: User } }
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export const hashPassword = async (p: string) => { const s = randomBytes(16).toString('hex'); return s + ':' + (await kdf(p, s, 32)).toString('hex') }
 const DUMMY = '00:' + '0'.repeat(64)
 const checkPassword = async (p: string, h: string) => { const [s, k] = h.split(':'); return timingSafeEqual(await kdf(p, s, 32), Buffer.from(k, 'hex')) }
-const fail = (status: 400 | 401 | 403 | 404 | 409 | 429, message: string): never => { throw new HTTPException(status, { message }) }
+const fail = (status: 400 | 401 | 403 | 404 | 409 | 413 | 429, message: string): never => { throw new HTTPException(status, { message }) }
 
 const name = z.string().trim().min(1, 'Wajib diisi').max(80)
 const email = z.string().trim().toLowerCase().pipe(z.email('Email tidak sah'))
@@ -41,9 +43,11 @@ const num = (c: Context, k = 'id') => { const n = Number(c.req.param(k)); return
 
 // Penapis akses: project private hanya untuk admin, ketua dan ahli project itu.
 export const visible = (u: User) => `(p.org_id=${+u.org_id} AND (${u.role === 'admin'} OR p.visibility='org' OR p.lead_id=${+u.id} OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=${+u.id})))`
+// Alert hanya dipaparkan selagi orang itu masih ada akses, atau ia keputusan untuk permohonannya sendiri.
+export const noticeAccess = (u: User, me: string) => ({ open: `(i.id IS NOT NULL AND ${visible(u)})`, sql: `(n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=${me}))` })
 const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name,
   (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id) kids, (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id AND k.done_at IS NOT NULL) kids_done,
-  (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
+  (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
   (SELECT string_agg(p.key||'-'||k.num,', ' ORDER BY k.num) FROM links l JOIN items k ON k.id=l.from_id WHERE l.to_id=i.id AND k.done_at IS NULL) waiting
   FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users r ON r.id=i.reporter_id`
 
@@ -223,7 +227,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB) {
+export function createApp(db: DB, { mail, files = store() }: { mail?: Mailer; files?: Store } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   app.use('/api/*', csrf())
@@ -232,9 +236,9 @@ export function createApp(db: DB) {
     console.error(e); return c.json({ error: 'Ada masalah pada server. Cuba sekali lagi.' }, 500)
   })
   const tries = new Map<string, { n: number; at: number }>()
-  const limit = (k: string) => {
+  const limit = (k: string, max = 10) => {
     const now = Date.now(); if (tries.size > 5000) for (const [a, b] of tries) if (now - b.at > 9e5) tries.delete(a)
-    const t = tries.get(k); if (!t || now - t.at > 9e5) tries.set(k, { n: 1, at: now }); else if (++t.n > 10) fail(429, 'Terlalu banyak cubaan. Cuba semula dalam 15 minit.')
+    const t = tries.get(k); if (!t || now - t.at > 9e5) tries.set(k, { n: 1, at: now }); else if (++t.n > max) fail(429, 'Terlalu banyak cubaan. Cuba semula dalam 15 minit.')
   }
   const login = async (c: Context, uid: number, org: number) => {
     const t = randomBytes(32).toString('base64url')
@@ -264,6 +268,31 @@ export function createApp(db: DB) {
     tries.delete('login:' + b.email)
     return login(c, u.id, m.org_id)
   })
+  app.get('/api/auth/options', c => c.json({ mail: !!mail?.on }))
+  app.post('/api/auth/forgot', async c => {
+    const b = await body(c, z.object({ email, lang: z.enum(['ms', 'en']).optional() })); limit('forgot:' + b.email, 3)
+    if (!mail?.on) fail(400, 'Email belum disediakan. Minta admin syarikat buat link reset.')
+    const [u] = await db.q('SELECT id,lang FROM users WHERE email=$1', [b.email])
+    if (u) { const t = randomBytes(32).toString('base64url'); await db.q(`DELETE FROM resets WHERE expires_at<now()`); await db.q(`INSERT INTO resets(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')`, [sha(t), u.id]); await mail!.reset(b.email, u.lang ?? b.lang ?? null, t) }
+    return c.json({ ok: true }) // Jawapan sama walaupun akaun tiada, supaya email orang tak boleh diteka.
+  })
+  // Link daripada admin hanya sah selagi orang itu ahli satu syarikat sahaja. Kalau tidak, admin satu syarikat boleh ambil alih akses syarikat lain.
+  const RESET = `SELECT r.*,u.email,u.lang FROM resets r JOIN users u ON u.id=r.user_id WHERE r.token_hash=$1 AND r.expires_at>now() AND (r.org_id IS NULL OR NOT EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=r.user_id AND m.org_id<>r.org_id))`
+  const resetRow = async (q: DB, token: string) => (await q.q(RESET, [sha(token)]))[0] ?? fail(404, 'Link ini sudah digunakan atau tamat tempoh. Minta link baru.')
+  app.get('/api/auth/reset/:token', async c => c.json({ email: (await resetRow(db, c.req.param('token'))).email }))
+  app.post('/api/auth/reset/:token', async c => {
+    const token = c.req.param('token'), b = await body(c, z.object({ password })), h = await hashPassword(b.password)
+    const u = await db.tx(async t => {
+      const r = await resetRow(t, token)
+      if (!(await t.q('DELETE FROM resets WHERE token_hash=$1 RETURNING 1', [sha(token)])).length) fail(404, 'Link ini sudah digunakan atau tamat tempoh. Minta link baru.')
+      await t.q('DELETE FROM resets WHERE user_id=$1', [r.user_id]); await t.q('DELETE FROM sessions WHERE user_id=$1', [r.user_id]); await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, r.user_id])
+      await mail?.changed(t, r.email, r.lang); return r
+    })
+    tries.delete('login:' + u.email)
+    const [m] = await db.q('SELECT org_id FROM memberships WHERE user_id=$1 ORDER BY org_id LIMIT 1', [u.user_id])
+    if (!m) fail(403, 'Akaun ini tidak lagi dalam mana-mana syarikat')
+    return login(c, u.user_id, m.org_id)
+  })
   const invite = async (q: DB, token: string) => (await q.q(`SELECT i.*,o.name org_name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha(token)]))[0] ?? fail(404, 'Jemputan ini sudah digunakan atau tamat tempoh')
   app.get('/api/invites/:token', async c => {
     const i = await invite(db, c.req.param('token'))
@@ -287,14 +316,35 @@ export function createApp(db: DB) {
 
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,m.role,o.id org_id,o.name org_name FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     c.set('user', u); await next()
   })
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
-  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
-  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']) })); await db.q('UPDATE users SET lang=$1 WHERE id=$2', [b.lang, c.get('user').id]); return c.json({ ok: true }) })
+  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail?.on, max_mb: MAX_MB, ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), name }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name) WHERE id=$4', [b.lang ?? null, b.mail ?? null, b.name ?? null, c.get('user').id]); return c.json({ ok: true }) })
+  app.post('/api/me/password', async c => {
+    const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200), password })); limit('pw:' + u.id)
+    const [x] = await db.q('SELECT password_hash FROM users WHERE id=$1', [u.id]); if (!await checkPassword(b.current, x.password_hash)) fail(400, 'Password sekarang salah')
+    const h = await hashPassword(b.password)
+    await db.tx(async t => { await t.q('UPDATE users SET password_hash=$1 WHERE id=$2', [h, u.id]); await t.q('DELETE FROM resets WHERE user_id=$1', [u.id]); await t.q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [u.id, sha(getCookie(c, 'sid')!)]); await mail?.changed(t, u.email, u.lang ?? null) })
+    tries.delete('pw:' + u.id); return c.json({ ok: true })
+  })
+  app.post('/api/mail/test', async c => {
+    const u = admin(c); limit('mailtest:' + u.id, 5); if (!mail?.on) fail(400, 'Email belum disediakan pada server')
+    try { await mail!.test(u.email, u.lang ?? null) } catch (e: any) { console.error('Email ujian gagal:', e.code ?? e.message); fail(400, 'Email tak dapat dihantar. Semak SMTP_URL dan log server.') }
+    return c.json({ ok: true })
+  })
+  app.post('/api/members/:id/reset', async c => {
+    const u = admin(c), uid = num(c), ms = await db.q('SELECT org_id FROM memberships WHERE user_id=$1', [uid])
+    if (!ms.some(m => m.org_id === u.org_id)) fail(404, 'Tidak dijumpai')
+    if (ms.length > 1) fail(409, 'Orang ini juga ahli syarikat lain, jadi dia perlu guna Lupa password sendiri.')
+    const t = randomBytes(32).toString('base64url')
+    await db.q(`INSERT INTO resets VALUES($1,$2,$3,now()+interval '24 hours')`, [sha(t), uid, u.org_id])
+    if (uid !== u.id) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text) VALUES($1,$2,'security',$3)`, [u.org_id, uid, `${u.name} buat link reset password untuk akaun anda`])
+    return c.json({ token: t })
+  })
   app.put('/api/calendar/weekend', async c => {
     const u = admin(c), b = await body(c, z.object({ weekend: z.array(z.number().int().min(0).max(6)).max(6, 'Mesti ada sekurang-kurangnya satu hari bekerja') }))
     await db.q('UPDATE orgs SET weekend=$1 WHERE id=$2', [JSON.stringify([...new Set(b.weekend)].sort()), u.org_id]); return c.json({ ok: true })
@@ -318,7 +368,8 @@ export function createApp(db: DB) {
     if ((await db.q('SELECT 1 FROM memberships m JOIN users x ON x.id=m.user_id WHERE m.org_id=$1 AND x.email=$2', [u.org_id, b.email])).length) fail(409, 'Orang ini sudah menjadi ahli')
     const t = randomBytes(24).toString('base64url')
     await db.q(`INSERT INTO invites(token_hash,org_id,email,role,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')`, [sha(t), u.org_id, b.email, b.role])
-    return c.json({ token: t })
+    if (mail?.on) { limit('invites:' + u.org_id, 50); await mail.invite(b.email, u.lang ?? null, u.name, u.org_name, t) }
+    return c.json({ token: t, mailed: !!mail?.on })
   })
   const keepAdmin = async (t: DB, org: number) => {
     // Kunci baris org supaya dua admin tak boleh buang satu sama lain serentak.
@@ -513,6 +564,7 @@ export function createApp(db: DB) {
     return c.json({ ...i, approval: ap ?? null, before: await db.q(`${ITEM} JOIN links l ON l.from_id=i.id WHERE l.to_id=$1 ORDER BY i.num`, [i.id]), after: await db.q(`${ITEM} JOIN links l ON l.to_id=i.id WHERE l.from_id=$1 ORDER BY i.num`, [i.id]), children: await db.q(`${ITEM} WHERE i.parent_id=$1 ORDER BY i.rank`, [i.id]),
       comments: await db.q('SELECT c.*,u.name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE item_id=$1 ORDER BY c.id', [i.id]),
       activity: await db.q('SELECT a.*,u.name FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE item_id=$1 ORDER BY a.id DESC LIMIT 100', [i.id]),
+      files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
       following: (await db.q('SELECT 1 FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id])).length > 0 })
   })
   app.patch('/api/items/:id', async c => {
@@ -528,6 +580,39 @@ export function createApp(db: DB) {
   })
   app.delete('/api/items/:id', async c => { const u = c.get('user'), i = await item(db, u, num(c), true); if (i.reporter_id !== u.id) await project(db, u, i.project_id, 'manage'); await db.q('DELETE FROM items WHERE id=$1', [i.id]); return c.json({ ok: true }) })
   app.post('/api/items/:id/follow', async c => { const u = c.get('user'), i = await item(db, u, num(c)), b = await body(c, z.object({ on: z.boolean() })); if (b.on) await follow(db, i.id, u.id); else await db.q('DELETE FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id]); return c.json({ ok: true }) })
+  // Fail ikut akses kerja. Pemohon borang juga boleh tambah fail pada permohonannya yang belum selesai, dan lihat fail miliknya sahaja.
+  const OWN = `SELECT i.id,i.done_at,i.project_id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.id=$1 AND p.org_id=$2 AND p.intake AND i.reporter_id=$3`
+  app.post('/api/items/:id/files', async c => {
+    const u = c.get('user'), iid = num(c), nm = cleanName(c.req.query('name') ?? ''); if (!nm) fail(400, 'Nama fail tidak sah')
+    const [own] = await db.q(OWN, [iid, u.org_id, u.id]); if (!own || own.done_at) await item(db, u, iid, true)
+    const big = () => fail(413, `Fail terlalu besar. Had ialah ${MAX_MB} MB.`)
+    const room = async (q: DB, add: number) => {
+      const [x] = await q.q(`SELECT coalesce(sum(f.size),0)::float8 used,count(*) FILTER(WHERE f.item_id=$2)::int n FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE p.org_id=$1`, [u.org_id, iid])
+      if (x.used + add > ORG_GB * 1073741824) fail(413, 'Ruang simpanan syarikat sudah penuh'); if (x.n >= 50) fail(400, 'Satu kerja boleh ada 50 fail sahaja')
+    }
+    const said = Number(c.req.header('content-length') ?? 0); if (said > MAX_MB * 1048576) big(); await room(db, said)
+    if (!c.req.raw.body) fail(400, 'Fail kosong')
+    const f = await files.save(c.req.raw.body!).catch(e => { if (e instanceof TooBig) return big(); throw e })
+    try {
+      if (!f.size) fail(400, 'Fail kosong')
+      return c.json(await db.tx(async t => {
+        await t.q('SELECT 1 FROM orgs WHERE id=$1 FOR UPDATE', [u.org_id]); await room(t, f.size)
+        const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,mime,size', [iid, u.id, nm, mimeOf(nm), f.size, f.key])
+        await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [iid]); await log(t, iid, u.id, `lampirkan ${nm}`); return r
+      }))
+    } catch (e) { await files.remove(f.key); throw e }
+  })
+  const fileRow = async (u: User, fid: number) => (await db.q(`SELECT f.*,p.lead_id,${visible(u)} seen FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE f.id=$1 AND (${visible(u)} OR (p.org_id=$2 AND p.intake AND i.reporter_id=$3 AND f.user_id=$3))`, [fid, u.org_id, u.id]))[0] ?? fail(404, 'Fail tidak dijumpai')
+  app.get('/api/files/:id', async c => {
+    const f = await fileRow(c.get('user'), num(c)), inline = f.mime !== 'application/octet-stream' && !c.req.query('download')
+    const s = await files.open(f.key).catch(() => { console.error(`Fail ${f.id} tiada pada disk`); return fail(404, 'Fail tidak dijumpai') })
+    return c.body(s, 200, { 'content-type': f.mime, 'content-length': String(f.size), 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, x => '%' + x.charCodeAt(0).toString(16))}` })
+  })
+  app.delete('/api/files/:id', async c => {
+    const u = c.get('user'), f = await fileRow(u, num(c)); if (!f.seen || u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
+    if (f.user_id !== u.id && u.role !== 'admin' && f.lead_id !== u.id) fail(403, 'Hanya orang yang lampirkan, ketua atau admin boleh padam fail')
+    await db.tx(async t => { if ((await t.q('DELETE FROM files WHERE id=$1 RETURNING 1', [f.id])).length) await log(t, f.item_id, u.id, `padam fail ${f.name}`) }); return c.json({ ok: true })
+  })
   app.post('/api/items/:id/comments', async c => {
     const u = c.get('user'), i = await item(db, u, num(c), true), b = await body(c, z.object({ body: z.string().trim().min(1, 'Tulis komen dahulu').max(10000), mentions: z.array(id).max(50).default([]) }))
     await db.tx(async t => {
@@ -557,13 +642,13 @@ export function createApp(db: DB) {
     const u = c.get('user')
     const forms = await db.q(`SELECT p.id,p.name,p.about,p.color,p.key,p.item_name,p.types FROM projects p WHERE p.org_id=$1 AND p.intake AND NOT p.archived ORDER BY p.name`, [u.org_id])
     for (const f of forms) f.fields = await db.q('SELECT id,name,kind,options,required FROM fields WHERE project_id=$1 ORDER BY position', [f.id])
-    const mine = await db.q(`SELECT i.id,p.key||'-'||i.num code,i.title,p.name project_name,p.color,s.name status_name,s.category,i.created_at,(SELECT a.note FROM approvals a WHERE a.item_id=i.id AND a.state='rejected' ORDER BY a.id DESC LIMIT 1) rejected_note FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id WHERE p.org_id=$1 AND p.intake AND i.reporter_id=$2 ORDER BY i.id DESC LIMIT 50`, [u.org_id, u.id])
+    const mine = await db.q(`SELECT i.id,p.key||'-'||i.num code,i.title,p.name project_name,p.color,s.name status_name,s.category,i.created_at,(SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.name) ORDER BY f.id),'[]') FROM files f WHERE f.item_id=i.id AND f.user_id=$2) files,(SELECT a.note FROM approvals a WHERE a.item_id=i.id AND a.state='rejected' ORDER BY a.id DESC LIMIT 1) rejected_note FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id WHERE p.org_id=$1 AND p.intake AND i.reporter_id=$2 ORDER BY i.id DESC LIMIT 50`, [u.org_id, u.id])
     return c.json({ forms, mine })
   })
   app.post('/api/requests/:id', async c => {
     const u = c.get('user'), [p] = await db.q('SELECT * FROM projects WHERE id=$1 AND org_id=$2 AND intake AND NOT archived', [num(c), u.org_id]); if (!p) fail(404, 'Borang tidak dijumpai')
     const b = await body(c, itemPatch.pick({ title: true, description: true, type: true, vals: true }).required({ title: true }))
-    await db.tx(async t => { const iid = await createItem(t, u, p, b); await notify(t, u, [p.lead_id], iid, 'request', `Permohonan baru daripada ${u.name}: ${b.title}`) }); return c.json({ ok: true })
+    return c.json({ id: await db.tx(async t => { const iid = await createItem(t, u, p, b); await notify(t, u, [p.lead_id], iid, 'request', `Permohonan baru daripada ${u.name}: ${b.title}`); return iid }) })
   })
 
   // Pantau
@@ -605,8 +690,8 @@ export function createApp(db: DB) {
     return c.json(await db.q(`${ITEM} WHERE ${w.join(' AND ')} ORDER BY i.updated_at DESC LIMIT 100`, v))
   })
   app.get('/api/notifications', async c => {
-    const u = c.get('user')
-    return c.json(await db.q(`SELECT n.*,(i.id IS NOT NULL AND ${visible(u)}) openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.org_id=$2 AND (n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=$1)) ORDER BY n.id DESC LIMIT 60`, [u.id, u.org_id]))
+    const u = c.get('user'), { sql, open } = noticeAccess(u, '$1')
+    return c.json(await db.q(`SELECT n.*,${open} openable FROM notifications n LEFT JOIN items i ON i.id=n.item_id LEFT JOIN projects p ON p.id=i.project_id WHERE n.user_id=$1 AND n.org_id=$2 AND ${sql} ORDER BY n.id DESC LIMIT 60`, [u.id, u.org_id]))
   })
   app.post('/api/notifications/read', async c => { const u = c.get('user'), b = await body(c, z.object({ id: id.optional() })); await db.q('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND org_id=$2 AND read_at IS NULL AND ($3::int IS NULL OR id=$3)', [u.id, u.org_id, b.id ?? null]); return c.json({ ok: true }) })
   app.all('/api/*', c => c.json({ error: 'Tidak dijumpai' }, 404))

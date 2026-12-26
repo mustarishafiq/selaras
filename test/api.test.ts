@@ -3,8 +3,16 @@ import assert from 'node:assert/strict'
 import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
+import { createMail, smtp, type Mail } from '../server/mail.ts'
+import { store } from '../server/files.ts'
+import { createServer } from 'node:net'
+import { mkdtempSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 let db: DB, app: ReturnType<typeof createApp>
+let mail: ReturnType<typeof createMail>, broken = false
+const sent: Mail[] = [], dir = mkdtempSync(join(tmpdir(), 'sl-')), files = store(dir)
 const client = () => {
   let cookie = ''
   return async (method: string, path: string, body?: unknown, want = 200) => {
@@ -16,7 +24,7 @@ const client = () => {
 const admin = client(), staff = client(), outsider = client()
 let staffId = 0, adminId = 0
 before(async () => {
-  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); app = createApp(db)
+  db = await openDb(process.env.TEST_DATABASE_URL, 'memory://'); mail = createMail(db, async m => { if (broken) throw new Error('smtp'); sent.push(m) }, 'https://kerja.test/'); app = createApp(db, { mail, files })
   await admin('POST', '/auth/signup', { name: 'Admin', email: 'a@x.test', password: 'rahsia123', workspace: 'Satu' })
   const { token } = await admin('POST', '/invites', { email: 'b@x.test', role: 'member' })
   await staff('POST', `/invites/${token}/accept`, { name: 'Staff', password: 'rahsia123' })
@@ -131,5 +139,76 @@ test('pautan: anjak, tolak pusingan, alert boleh mula, dan undo', async () => {
   await admin('PATCH', `/items/${a.id}`, { status_id: p.statuses[2].id }); assert.ok((await w('GET', '/notifications')).some((n: any) => n.kind === 'ready' && n.item_id === b.id))
   const o = await mk('umum', 'LN2'), x = await admin('POST', `/projects/${o.id}/items`, { title: 'X' }); await admin('POST', '/links', { ids: [b.id, x.id] }, 400)
   await outsider('POST', '/links', { ids: [a.id, b.id] }, 404); assert.equal((await outsider('GET', '/links')).length, 0); assert.equal((await outsider('GET', '/me')).holidays.length, 0)
+})
+const noon = (d = today()) => new Date(d + 'T12:00:00+08:00')
+const raw = (cookie: string, method: string, path: string, b?: any) => app.request('/api' + path, { method, headers: { cookie, 'content-type': 'application/octet-stream' }, body: b })
+const cookieOf = async (email: string, password = 'rahsia123') => (await app.request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) })).headers.get('set-cookie')!.split(';')[0]
+const joinOrg = async (email: string, by = admin) => { const c = client(), { token } = await by('POST', '/invites', { email, role: 'member' }); await c('POST', `/invites/${token}/accept`, { name: email[0].toUpperCase(), password: 'rahsia123' }); return c }
+
+test('lupa password: tak dedah akaun, link sekali guna, semua sesi ditutup', async () => {
+  const w = await joinOrg('lupa@x.test'), pub = client(); await mail.tick(noon()); sent.length = 0
+  await pub('POST', '/auth/forgot', { email: 'tiada@x.test' }); await mail.tick(noon()); assert.equal(sent.length, 0)
+  await pub('POST', '/auth/forgot', { email: 'lupa@x.test', lang: 'en' }); broken = true; await mail.tick(noon()); broken = false
+  await db.q('UPDATE outbox SET next_at=now()'); await mail.tick(noon()); assert.equal(sent.length, 1) // cuba semula selepas gagal
+  assert.equal(sent[0].subject, 'Change your Selaras password'); assert.equal((await db.q('SELECT 1 FROM outbox')).length, 0)
+  const token = /kerja\.test\/reset\/([\w-]+)/.exec(sent[0].text)![1]
+  assert.equal((await pub('GET', `/auth/reset/${token}`)).email, 'lupa@x.test'); await pub('POST', `/auth/reset/${token}`, { password: 'x' }, 400)
+  await pub('POST', `/auth/reset/${token}`, { password: 'baharu1234' }); await pub('GET', '/me'); await w('GET', '/me', undefined, 401)
+  await client()('POST', `/auth/reset/${token}`, { password: 'lagi12345' }, 404); await client()('POST', '/auth/login', { email: 'lupa@x.test', password: 'rahsia123' }, 401)
+  await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }, 429)
+  await db.q(`UPDATE resets SET expires_at=now()`); await db.q('DELETE FROM outbox')
+})
+test('link reset daripada admin: hanya admin, dan tidak boleh ambil alih syarikat lain', async () => {
+  const w = await joinOrg('dua@x.test'), id = (await w('GET', '/me')).id
+  await w('POST', `/members/${id}/reset`, undefined, 403); await outsider('POST', `/members/${id}/reset`, undefined, 404)
+  const { token } = await admin('POST', `/members/${id}/reset`)
+  const inv = (await outsider('POST', '/invites', { email: 'dua@x.test', role: 'member' })).token; await client()('POST', `/invites/${inv}/accept`, { password: 'rahsia123' })
+  await admin('POST', `/members/${id}/reset`, undefined, 409); await client()('POST', `/auth/reset/${token}`, { password: 'ambilalih1' }, 404)
+})
+test('tukar password sendiri menutup peranti lain sahaja', async () => {
+  const a = await joinOrg('tukar@x.test'), b = client(); await b('POST', '/auth/login', { email: 'tukar@x.test', password: 'rahsia123' })
+  await a('POST', '/me/password', { current: 'salah', password: 'baharu1234' }, 400); await a('POST', '/me/password', { current: 'rahsia123', password: 'baharu1234' })
+  await a('GET', '/me'); await b('GET', '/me', undefined, 401)
+})
+test('alert email: digabung, ikut pilihan, hormat masa dan akses', async () => {
+  const w = await joinOrg('mel@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'MEL', 'private'); await admin('PATCH', '/me', { mail: 'off' })
+  await admin('PATCH', `/projects/${p.id}`, { member_ids: [wid] }).catch(() => {}); await db.q('INSERT INTO project_members VALUES($1,$2) ON CONFLICT DO NOTHING', [p.id, wid])
+  await db.q('UPDATE notifications SET mailed_at=now()'); await db.q('DELETE FROM outbox'); await w('PATCH', '/me', { lang: 'en' })
+  const a = await admin('POST', `/projects/${p.id}/items`, { title: 'Satu <b>', assignee_id: wid }), b = await admin('POST', `/projects/${p.id}/items`, { title: 'Dua', assignee_id: wid }), age = (m: number, at: Date) => db.q('UPDATE notifications SET created_at=$1::timestamptz-make_interval(mins=>$2::int) WHERE user_id=$3 AND mailed_at IS NULL', [at.toISOString(), m, wid])
+  const run = async (at: Date) => { sent.length = 0; await mail.tick(at); return sent.filter(m => m.to === 'mel@x.test') }, t = noon()
+  await age(1, t); assert.equal((await run(t)).length, 0) // masih dalam tempoh tunggu
+  const night = new Date(today() + 'T23:00:00+08:00'); await age(5, night); assert.equal((await run(night)).length, 0)
+  await age(5, t); const [m, extra] = await run(t); assert.ok(m && !extra); assert.equal(m.subject, '2 new alerts in Selaras'); assert.match(m.text, /Assigned to you: MEL-1/); assert.ok(m.text.includes(`kerja=${a.id}`)); assert.ok(m.html.includes('Satu &lt;b&gt;') && !m.html.includes('Satu <b>'))
+  assert.equal((await run(t)).length, 0) // tidak berulang
+  await admin('POST', `/items/${b.id}/comments`, { body: 'biasa' }); await age(5, t); await db.q('UPDATE users SET mailed_at=NULL WHERE id=$1', [wid]); assert.equal((await run(t)).length, 0) // komen biasa bukan "penting"
+  await w('PATCH', '/me', { mail: 'all' }); assert.equal((await run(t)).length, 1)
+  await admin('POST', `/items/${b.id}/comments`, { body: '@M sini', mentions: [wid] }); await age(5, t); assert.equal((await run(t)).length, 0) // jeda 15 minit
+  await db.q('UPDATE users SET mailed_at=NULL WHERE id=$1', [wid]); await db.q('DELETE FROM project_members WHERE project_id=$1 AND user_id=$2', [p.id, wid]); assert.equal((await run(t)).length, 0) // akses sudah dibuang
+})
+test('fail: akses, paparan selamat, had, dan dibersihkan bila kerja dipadam', async () => {
+  await joinOrg('fail@x.test'); const A = await cookieOf('a@x.test'), B = await cookieOf('fail@x.test'), C = await cookieOf('c@x.test'), p = await mk('umum', 'FIL', 'private'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Fail' })
+  const up = (c: string, n: string, b: any = 'abc', iid = i.id) => raw(c, 'POST', `/items/${iid}/files?name=${encodeURIComponent(n)}`, b)
+  assert.equal((await up(B, 'x.txt')).status, 404); assert.equal((await up(C, 'x.txt')).status, 404); assert.equal((await up('', 'x.txt')).status, 401)
+  const pic: any = await (await up(A, '../../résumé "1".PNG')).json(), svg: any = await (await up(A, 'a.svg', '<svg onload=alert(1)>')).json(); assert.equal(pic.name, 'résumé "1".PNG'); assert.equal(pic.size, 3)
+  const g = await raw(A, 'GET', `/files/${pic.id}`); assert.equal(await g.text(), 'abc'); assert.equal(g.headers.get('content-type'), 'image/png'); assert.match(g.headers.get('content-disposition')!, /^inline; filename="r_sum_ _1_\.PNG"/)
+  const h = await raw(A, 'GET', `/files/${svg.id}`); assert.match(h.headers.get('content-disposition')!, /^attachment/); assert.equal(h.headers.get('content-type'), 'application/octet-stream'); assert.equal(h.headers.get('x-content-type-options'), 'nosniff'); await h.text()
+  assert.equal((await raw(B, 'GET', `/files/${pic.id}`)).status, 404); assert.equal((await raw(C, 'GET', `/files/${pic.id}`)).status, 404); assert.equal((await raw(C, 'DELETE', `/files/${pic.id}`)).status, 404)
+  assert.equal((await up(A, 'kosong.txt', '')).status, 400); assert.equal((await up(A, 'besar.bin', new Uint8Array(26 * 1048576))).status, 413); assert.equal(readdirSync(dir).length, 2)
+  assert.equal((await admin('GET', `/items/${i.id}`)).files.length, 2); await admin('DELETE', `/items/${i.id}`); await files.sweep(db); assert.equal(readdirSync(dir).length, 0)
+})
+test('pemohon boleh lampirkan resit pada permohonan sendiri tanpa akses project', async () => {
+  const w = await joinOrg('mohon@x.test'), p = await mk('finance', 'RST', 'private'), B = await cookieOf('mohon@x.test'), { forms } = await w('GET', '/requests'), f = forms.find((x: any) => x.id === p.id)
+  const { id } = await w('POST', `/requests/${p.id}`, { title: 'Tol', vals: { [f.fields[0].id]: 9 } })
+  const r: any = await (await raw(B, 'POST', `/items/${id}/files?name=resit.pdf`, '%PDF')).json(); assert.equal((await raw(B, 'GET', `/files/${r.id}`)).status, 200)
+  const x: any = await (await raw(await cookieOf('a@x.test'), 'POST', `/items/${id}/files?name=dalaman.pdf`, '%PDF')).json(); assert.equal((await raw(B, 'GET', `/files/${x.id}`)).status, 404) // fail dalaman tak terdedah
+  assert.deepEqual((await w('GET', '/requests')).mine.find((m: any) => m.id === id).files.map((z: any) => z.name), ['resit.pdf'])
+  assert.equal((await raw(B, 'DELETE', `/files/${r.id}`)).status, 403); await db.q('UPDATE items SET done_at=now() WHERE id=$1', [id]); assert.equal((await raw(B, 'POST', `/items/${id}/files?name=lewat.pdf`, 'x')).status, 404)
+})
+test('penghantaran SMTP sebenar', async () => {
+  let got = ''; const srv = createServer(s => { let data = false; s.write('220 ok\r\n'); s.on('error', () => {}); s.on('data', b => { const t = b.toString(); got += t; if (data) { if (t.includes('\r\n.\r\n')) { data = false; s.write('250 ok\r\n') } } else for (const l of t.split('\r\n').filter(Boolean)) { if (/^DATA/i.test(l)) { data = true; s.write('354 go\r\n') } else if (/^QUIT/i.test(l)) s.end('221 bye\r\n'); else s.write('250 ok\r\n') } }) })
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r))
+  Object.assign(process.env, { SMTP_URL: `smtp://127.0.0.1:${(srv.address() as any).port}`, MAIL_FROM: '' }); assert.throws(() => smtp(), /MAIL_FROM/)
+  Object.assign(process.env, { MAIL_FROM: 'Selaras <alert@x.test>', APP_URL: 'https://kerja.test' }); const o = smtp()!
+  await createMail(db, o.send, o.url).test('a@x.test', 'ms'); srv.close(); assert.match(got, /RCPT TO:<a@x\.test>/i); assert.match(got, /Subject: Email ujian Selaras/); assert.match(got, /From: Selaras <alert@x\.test>/)
 })
 test.after(() => db.close())
