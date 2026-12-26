@@ -4,6 +4,7 @@ import { Bell, BellOff, Trash2, Check, X, Ban, Plus } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, ago, me, patchItem, toast, useGet } from './lib.ts'
 import { Files, PickFiles, upload } from './files.tsx'
+import { ask, DatePick, SheetFoot } from './controls.tsx'
 import { AssigneePick, DuePick, Face, FieldInput, Loading, Problem, Row, Sheet, StatusPill } from './ui.tsx'
 
 export function ApprovalBox({ id, text, onDone }: { id: number; text: string; onDone?: () => void }) {
@@ -42,16 +43,16 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
       <aside className="item-side">
         <Row label={T('Jenis')}><select disabled={!w} value={i.type} onChange={e => patchItem(id, { type: e.target.value })}>{[...new Set([i.type, ...p.types])].map((t: any) => <option key={t}>{t}</option>)}</select></Row>
         <Row label={T('Keutamaan')}><select disabled={!w} value={i.priority} onChange={e => patchItem(id, { priority: +e.target.value })}>{PRIORITIES.map((x, n) => <option key={x} value={n}>{T(x)}</option>)}</select></Row>
-        <Row label={T('Tarikh mula')}><input type="date" disabled={!w} value={i.start_date ?? ''} onChange={e => patchItem(id, { start_date: e.target.value || null })} /></Row>
+        <Row label={T('Tarikh mula')}><DatePick disabled={!w} label={T('Tarikh mula')} value={i.start_date ?? null} onChange={d => patchItem(id, { start_date: d })} /></Row>
         {p.modules.includes('sprint') && <><Row label="Sprint"><select disabled={!w} value={i.sprint_id ?? ''} onChange={e => patchItem(id, { sprint_id: +e.target.value || null })}><option value="">Backlog</option>{p.sprints.filter((s: any) => s.state !== 'closed' || s.id === i.sprint_id).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Row>
-          <div className="row"><span>Story point</span><FieldInput f={{ name: 'Story point', kind: 'number' }} disabled={!w} value={i.points} onChange={v => patchItem(id, { points: v })} /></div></>}
-        {p.fields.map((f: any) => <div className="row" key={f.id}><span>{f.name}{f.required && ' *'}</span><FieldInput f={f} disabled={!w} value={i.vals[f.id]} onChange={v => patchItem(id, { vals: { [f.id]: v } })} /></div>)}
-        <div className="row"><span>Label</span><FieldInput f={{ name: T('Label, asingkan dengan koma'), kind: 'text' }} disabled={!w} value={i.labels.join(', ')} onChange={v => patchItem(id, { labels: String(v ?? '').split(',').map(s => s.trim()).filter(Boolean) })} /></div>
+          <div className="row"><span>Story point</span><FieldInput f={{ name: 'Story point', kind: 'number', hint: T('Kosong') }} disabled={!w} value={i.points} onChange={v => patchItem(id, { points: v })} /></div></>}
+        {p.fields.map((f: any) => <div className="row" key={f.id}><span>{f.name}{f.required && ' *'}</span><FieldInput f={{ ...f, hint: T('Kosong') }} disabled={!w} value={i.vals[f.id]} onChange={v => patchItem(id, { vals: { [f.id]: v } })} /></div>)}
+        <div className="row"><span>Label</span><FieldInput f={{ name: T('Label, asingkan dengan koma'), kind: 'text', hint: T('Kosong') }} disabled={!w} value={i.labels.join(', ')} onChange={v => patchItem(id, { labels: String(v ?? '').split(',').map(s => s.trim()).filter(Boolean) })} /></div>
         <p className="by">{T('Dibuat oleh {0}, {1}', i.reporter_name ?? T('ahli lama'), ago(i.created_at))}</p>
         <div className="side-acts">
           {w && !i.blocked && (block === null ? <button className="btn ghost" onClick={() => setBlock('')}><Ban size={16} />{T('Tanda tersekat')}</button> : <form onSubmit={async e => { e.preventDefault(); if (block.trim()) { await patchItem(id, { blocked: block }); setBlock(null) } }}><input autoFocus aria-label={T('Sebab tersekat')} placeholder={T('Apa yang menyekat?')} value={block} onChange={e => setBlock(e.target.value)} /><button className="btn" disabled={!block.trim()}>{T('Simpan')}</button></form>)}
           <button className="btn ghost" onClick={() => act('POST', `/items/${id}/follow`, { on: !i.following })}>{i.following ? <><BellOff size={16} />{T('Berhenti ikut')}</> : <><Bell size={16} />{T('Ikut')}</>}</button>
-          {w && (p.can_manage || i.reporter_id === me().id) && <button className="btn ghost red" onClick={async () => { if (confirm(T('Padam {0}? Komen dan subtask turut dipadam.', i.code))) { try { await fetch(`/api/items/${id}`, { method: 'DELETE' }).then(async r => { if (!r.ok) throw new Error((await r.json()).error) }); onClose(); toast(T('Dipadam')); await act('GET', '/me') } catch (e: any) { toast(TS(e.message), true) } } }}><Trash2 size={16} />{T('Padam')}</button>}
+          {w && (p.can_manage || i.reporter_id === me().id) && <button className="btn plain red" onClick={async () => { if (await ask(T('Padam {0}?', i.code), T('Padam'), T('Komen, fail dan subtask turut dipadam. Ini tak boleh dibatalkan.'))) { try { await fetch(`/api/items/${id}`, { method: 'DELETE' }).then(async r => { if (!r.ok) throw new Error((await r.json()).error) }); onClose(); toast(T('Dipadam')); await act('GET', '/me') } catch (e: any) { toast(TS(e.message), true) } } }}><Trash2 size={16} />{T('Padam')}</button>}
         </div>
       </aside>
     </div>
@@ -76,9 +77,9 @@ export function NewItem({ onClose, pid }: { onClose: () => void; pid?: number })
   }}>
     <Row label={T('Tajuk')}><input autoFocus required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder={T('Apa yang perlu dibuat?')} /></Row>
     <Row label={T('Project')}><select value={cur ?? ''} onChange={e => { setSel(+e.target.value); setWho('') }}>{can.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row>
-    <div className="two"><Row label={T('Tugaskan kepada')}><select value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Belum pasti')}</option>{p?.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row><Row label={T('Tarikh siap')}><input type="date" value={d} onChange={e => setD(e.target.value)} /></Row></div>
+    <div className="two"><Row label={T('Tugaskan kepada')}><select value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Belum pasti')}</option>{p?.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row><Row label={T('Tarikh siap')}><DatePick label={T('Tarikh siap')} value={d || null} onChange={x => setD(x ?? '')} /></Row></div>
     {p?.types.length > 1 && <Row label={T('Jenis')}><select value={type || p.types[0]} onChange={e => setType(e.target.value)}>{p.types.map((t: string) => <option key={t}>{t}</option>)}</select></Row>}
     {req.map((f: any) => <div className="row" key={f.id}><span>{f.name} *</span><FieldInput f={f} value={vals[f.id]} onChange={v => setVals(s => ({ ...s, [f.id]: v }))} /></div>)}
     <PickFiles files={fs} set={setFs} />
-    <button className="btn big" disabled={busy || !title.trim() || !p}>{T('Tambah')}</button></form></Sheet>
+    <SheetFoot><button className="btn" disabled={busy || !title.trim() || !p}>{T('Tambah')}</button></SheetFoot></form></Sheet>
 }

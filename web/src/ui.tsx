@@ -1,8 +1,11 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
-import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { createContext, useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { X, CalendarDays, ChevronDown, Lock, Ban, Clock3, Link2 } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, due, short, me, patchItem, setToast } from './lib.ts'
+import { DatePick } from './controls.tsx'
+
+export const CloseCtx = createContext<() => void>(() => {})
 
 // Setiap project dapat corak anyaman sendiri, dijana daripada kodnya.
 export function Weave({ seed, color, size = 44 }: { seed: string; color: string; size?: number }) {
@@ -21,11 +24,11 @@ export function Face({ name, id = 0, size = 28 }: { name?: string | null; id?: n
   return name ? <span className="face" title={name} style={{ width: size, height: size, fontSize: size * .4, background: FACE[(id ?? 0) % FACE.length] }}>{name.split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</span>
     : <span className="face none" title={T('Belum ditugaskan')} style={{ width: size, height: size }} />
 }
-export function Sheet({ title, onClose, children, wide, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; foot?: ReactNode }) {
+export function Sheet({ title, onClose, children, wide, small, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; small?: boolean; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null), hid = useId()
-  useEffect(() => { const d = ref.current!, was = document.activeElement as HTMLElement; if (!d.open) d.showModal(); (d.contains(was) ? was : d).focus(); document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = '' } }, [])
-  return <dialog ref={ref} tabIndex={-1} className={'sheet' + (wide ? ' wide' : '')} aria-labelledby={hid} onCancel={e => { e.preventDefault(); onClose() }} onMouseDown={e => { if (e.target === ref.current) onClose() }}>
-    <div className="sheet-in"><header><h2 id={hid}>{title}</h2><button className="icon" onClick={onClose} aria-label={T('Tutup')}><X /></button></header><div className="sheet-body">{children}</div>{foot && <footer>{foot}</footer>}</div>
+  useEffect(() => { const d = ref.current!, was = document.activeElement as HTMLElement; if (!d.open) d.showModal(); (d.contains(was) ? was : d).focus(); const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o } }, [])
+  return <dialog ref={ref} tabIndex={-1} className={'sheet' + (wide ? ' wide' : small ? ' small' : '')} aria-labelledby={hid} onCancel={e => { e.preventDefault(); onClose() }} onMouseDown={e => { if (e.target === ref.current) onClose() }}>
+    <div className="sheet-in"><header><h2 id={hid}>{title}</h2><button className="icon" onClick={onClose} aria-label={T('Tutup')}><X /></button></header><div className="sheet-body"><CloseCtx.Provider value={onClose}>{children}</CloseCtx.Provider></div>{foot && <footer>{foot}</footer>}</div>
   </dialog>
 }
 export function Toasts() {
@@ -45,16 +48,16 @@ type P = { statuses: any[]; people: any[]; can_write: boolean }
 // Kawalan update pantas: select native, jadi di phone ia terus buka pemilih yang biasa digunakan.
 export function StatusPill({ item, p }: { item: any; p: P }) {
   const cur = p.statuses.find(s => s.id === item.status_id), ok = p.statuses.filter(s => s.id === item.status_id || !cur?.next_ids || cur.next_ids.includes(s.id))
-  return <label className={`pill st-${item.category}`} onClick={e => e.stopPropagation()}><span>{item.status_name}</span>{p.can_write && <><ChevronDown size={14} /><select aria-label={T('Status {0}', item.code)} value={item.status_id} onChange={e => patchItem(item.id, { status_id: +e.target.value })}>{ok.map(s => <option key={s.id} value={s.id}>{s.name}{s.needs_approval && s.id !== item.status_id ? (' ' + T('(perlu kelulusan)')) : ''}</option>)}</select></>}</label>
+  return <label className={`pill st-${item.category}`} onClick={e => e.stopPropagation()}><span>{item.status_name}</span>{p.can_write && <><ChevronDown size={14} /><select aria-label={T('Status {0}', item.code)} value={item.status_id} onChange={e => patchItem(item.id, { status_id: +e.target.value })}>{ok.map(s => <option key={s.id} value={s.id} className={'o-' + s.category}>{s.name}{s.needs_approval && s.id !== item.status_id ? (' ' + T('(perlu kelulusan)')) : ''}</option>)}</select></>}</label>
 }
 export function AssigneePick({ item, p, label }: { item: any; p: P; label?: boolean }) {
   return <label className="pick" onClick={e => e.stopPropagation()}><Face name={item.assignee_name} id={item.assignee_id} />{label && <span>{item.assignee_name ?? T('Belum ditugaskan')}</span>}{p.can_write && <select aria-label={T('Penerima tugas {0}', item.code)} value={item.assignee_id ?? ''} onChange={e => patchItem(item.id, { assignee_id: +e.target.value || null })}><option value="">{T('Belum ditugaskan')}</option>{p.people.filter(x => x.role !== 'viewer').map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</label>
 }
 export function DuePick({ item, write, field = 'due_date' }: { item: any; write: boolean; field?: string }) {
-  const t = me().today, v = item[field], late = field === 'due_date' && v && v < t && item.category !== 'done', soon = field === 'due_date' && v === t && item.category !== 'done', r = useRef<HTMLInputElement>(null)
+  const t = me().today, v = item[field], late = field === 'due_date' && v && v < t && item.category !== 'done', soon = field === 'due_date' && v === t && item.category !== 'done'
   const text = v ? (item.category === 'done' || field !== 'due_date' ? short(v) : due(v, t)) : T('Tarikh')
-  return <span className={'date' + (late ? ' late' : soon ? ' soon' : '') + (v ? '' : ' blank')} onClick={e => e.stopPropagation()}><CalendarDays size={14} /><span>{text}</span>
-    {write && <input ref={r} type="date" aria-label={`${field === 'due_date' ? T('Tarikh siap') : T('Tarikh mula')} ${item.code}`} value={v ?? ''} onClick={() => { try { r.current?.showPicker() } catch { /* pelayar lama */ } }} onChange={e => patchItem(item.id, { [field]: e.target.value || null })} />}</span>
+  const cls = 'date' + (late ? ' late' : soon ? ' soon' : '') + (v ? '' : ' blank'), body = <><CalendarDays size={14} /><span>{text}</span></>
+  return <span className="date-w" onClick={e => e.stopPropagation()}>{write ? <DatePick className={cls} label={`${field === 'due_date' ? T('Tarikh siap') : T('Tarikh mula')} ${item.code}`} value={v ?? null} onChange={d => patchItem(item.id, { [field]: d })}>{body}</DatePick> : <span className={cls}>{body}</span>}</span>
 }
 export const Prio = ({ n }: { n: number }) => <span className={`prio p${n}`} title={T('Keutamaan: {0}', T(PRIORITIES[n]))}><i /><i /><i /><b className="sr">{T(PRIORITIES[n])}</b></span>
 export const Flags = ({ i }: { i: any }) => <>{i.blocked && <span className="flag red" title={i.blocked}><Ban size={13} />{T('Tersekat')}</span>}{i.pending && <span className="flag amber"><Clock3 size={13} />{T('Menunggu kelulusan')}</span>}<Waiting i={i} /></>
@@ -68,8 +71,9 @@ export function FieldInput({ f, value, onChange, disabled }: { f: any; value: an
   const common = { disabled, 'aria-label': f.name }
   if (f.kind === 'select') return <select {...common} value={v} onChange={e => { set(e.target.value); onChange(e.target.value || null) }}><option value="">{T('Pilih')}</option>{f.options.map((o: string) => <option key={o}>{o}</option>)}</select>
   if (f.kind === 'checkbox') return <input {...common} type="checkbox" checked={!!v} onChange={e => { set(e.target.checked); onChange(e.target.checked) }} />
+  if (f.kind === 'date') return <DatePick label={f.name} disabled={disabled} value={v || null} onChange={d => { set(d ?? ''); onChange(d) }} />
   const n = f.kind === 'number' || f.kind === 'money'
-  return <span className={f.kind === 'money' ? 'money' : undefined}>{f.kind === 'money' && <i>RM</i>}<input {...common} type={f.kind === 'date' ? 'date' : n ? 'number' : 'text'} step={f.kind === 'money' ? '0.01' : 'any'} value={v} onChange={e => set(e.target.value)} onBlur={() => { const out = v === '' ? null : n ? Number(v) : v; if (out !== (value ?? null)) onChange(out) }} /></span>
+  return <span className={f.kind === 'money' ? 'money' : undefined}>{f.kind === 'money' && <i>RM</i>}<input {...common} placeholder={f.hint} type={n ? 'number' : 'text'} step={f.kind === 'money' ? '0.01' : 'any'} value={v} onChange={e => set(e.target.value)} onBlur={() => { const out = v === '' ? null : n ? Number(v) : v; if (out !== (value ?? null)) onChange(out) }} /></span>
 }
 export const Row = ({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) => <label className="row"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
 

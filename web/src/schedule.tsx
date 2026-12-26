@@ -3,6 +3,7 @@ import { ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Li
 import { plan, span, type Link, type PlanOptions } from '../../shared/plan.ts'
 import { T } from './i18n.ts'
 import { act, addDays, diff, dow, me, MONTHS, short, toast, useGet } from './lib.ts'
+import { DatePick, SheetFoot } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 
 type Change = { id: number; start_date?: string | null; due_date?: string | null; assignee_id?: number | null }
@@ -28,7 +29,7 @@ export function SchedulePage({ open }: { open: (id: number) => void }) {
   if (error) return <Problem e={error} />
   if (!data) return <Loading />
   const items = data.filter((i: any) => !who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who))
-  return <><header className="page-head"><div><h1>{T('Jadual')}</h1><p className="muted">{T('Jadualkan semua kerja di satu tempat. Tarik bar untuk ubah tarikh.')}</p></div>
+  return <><header className="page-head sc-page"><div><h1>{T('Jadual')}</h1><p className="muted">{T('Jadualkan semua kerja di satu tempat. Tarik bar untuk ubah tarikh.')}</p></div>
     <div className="acts"><select aria-label={T('Tapis orang')} value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Semua orang')}</option><option value="none">{T('Belum ditugaskan')}</option>{ms.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div></header>
     <Schedule items={items} open={open} people={ms} /></>
 }
@@ -45,7 +46,7 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
     lo = addDays(lo, -((dow(lo) + 1) % 7)) // mula hari Sabtu, jadi jalur hujung minggu sentiasa selari
     return [lo, diff(hi, lo) + 1] as const
   }, [items, today])
-  const toToday = (smooth = true) => box.current?.scrollTo({ left: Math.max(0, (diff(today, from) - 3) * W), behavior: smooth ? 'smooth' : 'instant' })
+  const toToday = (smooth = true) => box.current?.scrollTo({ left: Math.max(0, (diff(today, from) - Math.min(7, Math.floor(box.current.clientWidth / W / 6))) * W), behavior: smooth ? 'smooth' : 'instant' })
   useLayoutEffect(() => { toToday(false) }, [zoom, from])
   useEffect(() => { localStorage.setItem('zoom', zoom) }, [zoom])
   const none = items.filter(i => !span(i) && i.category !== 'done'), shown = loose ? none : items
@@ -134,7 +135,7 @@ export function Schedule({ items, open, project, people = project?.people ?? [] 
   </div>
 }
 function Options({ o, set, keep }: { o: PlanOptions; set: (o: PlanOptions) => void; keep?: boolean }) {
-  return <><div className="two"><Row label={T('Mula pada')}><input type="date" required value={o.start} onChange={e => e.target.value && set({ ...o, start: e.target.value })} /></Row><Row label={T('Hari setiap kerja')}><input type="number" min={1} max={90} required value={o.days || ''} onChange={e => set({ ...o, days: Math.min(90, +e.target.value) })} /></Row></div>
+  return <><div className="two"><Row label={T('Mula pada')}><DatePick must label={T('Mula pada')} value={o.start} onChange={d => d && set({ ...o, start: d })} /></Row><Row label={T('Hari setiap kerja')}><input type="number" min={1} max={90} required value={o.days || ''} onChange={e => set({ ...o, days: Math.min(90, +e.target.value) })} /></Row></div>
     <Row label={T('Cara susun')}><select value={o.mode} onChange={e => set({ ...o, mode: e.target.value as any })}><option value="person">{T('Ikut orang, seorang satu demi satu')}</option><option value="chain">{T('Semua satu demi satu')}</option><option value="together">{T('Semua serentak')}</option></select></Row>
     <div><label className="check"><input type="checkbox" checked={o.skip} onChange={e => set({ ...o, skip: e.target.checked })} />{T('Langkau hari rehat dan cuti umum')}</label>{keep && <label className="check"><input type="checkbox" checked={o.keep} onChange={e => set({ ...o, keep: e.target.checked })} />{T('Kekalkan tempoh kerja yang sudah ada tarikh')}</label>}</div></>
 }
@@ -146,7 +147,7 @@ function Preview({ rows }: { rows: { key: any; title: string; a: string; b: stri
 const start = (): PlanOptions => ({ start: me().today, days: 2, mode: 'person', skip: true, keep: true })
 function AutoPlan({ items, all, links, onClose, done }: { items: any[]; all: any[]; links: Link[]; onClose: () => void; done: () => void }) {
   const [o, set] = useState(start), [busy, setBusy] = useState(false), out = plan(items, o, me(), links, all.filter(x => x.category !== 'done'))
-  return <Sheet title={T('Auto jadual')} onClose={onClose}><form className="stack" onSubmit={async e => { e.preventDefault(); setBusy(true); await commit(out, all, T('{0} kerja dijadualkan', out.length)); done() }}><Options o={o} set={set} keep /><Preview rows={out.map((r, n) => ({ key: r.id, title: items[n].title, a: r.start_date, b: r.due_date }))} /><button className="btn big" disabled={busy || !o.days}>{T('Jadualkan {0} kerja', items.length)}</button></form></Sheet>
+  return <Sheet title={T('Auto jadual')} onClose={onClose}><form className="stack" onSubmit={async e => { e.preventDefault(); setBusy(true); await commit(out, all, T('{0} kerja dijadualkan', out.length)); done() }}><Options o={o} set={set} keep /><Preview rows={out.map((r, n) => ({ key: r.id, title: items[n].title, a: r.start_date, b: r.due_date }))} /><SheetFoot><button className="btn" disabled={busy || !o.days}>{T('Jadualkan {0} kerja', items.length)}</button></SheetFoot></form></Sheet>
 }
 function AddMany({ project, onClose }: { project?: any; onClose: () => void }) {
   const { data: ps = [] } = useGet(project ? null : '/projects'), can = ps.filter((p: any) => !p.archived), [pid, setPid] = useState(''), id = project?.id ?? (+pid || can[0]?.id), { data: p } = useGet(id ? `/projects/${id}` : null)
@@ -157,5 +158,5 @@ function AddMany({ project, onClose }: { project?: any; onClose: () => void }) {
     <Row label={T('Satu kerja setiap baris')} hint={lines.length > 200 ? T('Maksimum 200 kerja sekali tambah') : T('Tampal senarai dari Excel, WhatsApp atau nota')}><textarea autoFocus rows={6} value={text} onChange={e => setText(e.target.value)} /></Row>
     <div className="two">{!project && <Row label={T('Project')}><select value={id ?? ''} onChange={e => { setPid(e.target.value); setWho('') }}>{can.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row>}<Row label={T('Tugaskan kepada')}><select value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Belum pasti')}</option>{p?.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Row></div>
     <label className="check"><input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />{T('Terus jadualkan')}</label>{on && <><Options o={o} set={set} />{o.mode === 'chain' && <label className="check"><input type="checkbox" checked={tie} onChange={e => setTie(e.target.checked)} /><span>{T('Pautkan ikut turutan')}<small className="block-hint">{T('Setiap kerja mula selepas kerja sebelumnya siap')}</small></span></label>}<Preview rows={lines.slice(0, 200).map((title, n) => ({ key: n, title, a: out[n].start_date, b: out[n].due_date }))} /></>}
-    <button className="btn big" disabled={busy || !lines.length || lines.length > 200 || !id || (on && !o.days)}>{T('Tambah {0} kerja', lines.length)}</button></form></Sheet>
+    <SheetFoot><button className="btn" disabled={busy || !lines.length || lines.length > 200 || !id || (on && !o.days)}>{T('Tambah {0} kerja', lines.length)}</button></SheetFoot></form></Sheet>
 }

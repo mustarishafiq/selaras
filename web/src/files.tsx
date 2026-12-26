@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Paperclip, Trash2, UploadCloud, X } from 'lucide-react'
 import { T, TS } from './i18n.ts'
+import { ask } from './controls.tsx'
 import { act, me, qc, toast } from './lib.ts'
 
 export const size = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`
@@ -39,7 +40,7 @@ export function Files({ i, write, manage }: { i: any; write: boolean; manage: bo
   return <section className={'files' + (over ? ' over' : '')}><h3>{T('Fail')} {i.files.length > 0 && <small>{i.files.length}</small>}</h3>
     {i.files.length > 0 && <ul>{i.files.map((f: any) => { const url = `/api/files/${f.id}`, pic = f.mime.startsWith('image/'); return <li key={f.id}>
       <a href={url} target="_blank" rel="noreferrer" title={f.name}><span className="thumb">{pic ? <img src={url} alt="" loading="lazy" /> : <Badge name={f.name} />}</span><span className="fname">{f.name}</span></a>
-      <div><small>{size(f.size)}{f.by_name && `, ${f.by_name}`}</small><a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={() => { if (confirm(T('Padam fail {0}?', f.name))) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
+      <div><small>{size(f.size)}{f.by_name && `, ${f.by_name}`}</small><a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={async () => { if (await ask(T('Padam fail ini?'), T('Padam'), f.name)) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
     {write && <button type="button" className="drop" disabled={!!up} onClick={() => box.current!.click()}>{up ? <><i style={{ width: `${up.n * 100}%` }} /><span>{T('Muat naik {0}', up.name)}</span></> : over ? <><UploadCloud /><span>{T('Lepaskan fail di sini')}</span></> : <><UploadCloud /><span><b>{T('Tambah fail')}</b><small>{T('Seret, tampal atau pilih fail. Had {0} MB setiap satu.', me().max_mb)}</small></span></>}</button>}
     <input ref={box} type="file" multiple hidden onChange={e => { add([...e.target.files!]); e.target.value = '' }} /></section>
 }
