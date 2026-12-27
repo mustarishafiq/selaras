@@ -10,7 +10,7 @@ import { Empty, Face, Loading, Problem, Row, Sheet, Weave } from './ui.tsx'
 import { Line } from './project.tsx'
 import { exportItems } from './export.ts'
 
-const FAST: [string, string, any, string][] = [['mine', T('Tugasan saya'), UserCheck, '#007F6D'], ['late', T('Lewat'), AlarmClock, '#D0401F'], ['week', T('7 hari ini'), CalendarDays, '#5347D9'], ['free', T('Belum ada penerima'), UserX, '#0B739C'], ['stuck', T('Tersekat'), Ban, '#B4550A']]
+export const FAST: [string, string, any, string][] = [['mine', T('Tugasan saya'), UserCheck, '#007F6D'], ['late', T('Lewat'), AlarmClock, '#D0401F'], ['week', T('7 hari ini'), CalendarDays, '#5347D9'], ['free', T('Belum ada penerima'), UserX, '#0B739C'], ['stuck', T('Tersekat'), Ban, '#B4550A']]
 const WHEN: [string, string][] = [['overdue', T('Sudah lewat')], ['today', T('Hari ini')], ['week', T('Dalam 7 hari')], ['month', T('Dalam 30 hari')], ['none', T('Tiada tarikh')]]
 const STATE: [string, string][] = [['open', T('Belum siap')], ['blocked', T('Tersekat')], ['done', T('Siap')]]
 export const viewHref = (q: Query, v: string | number) => '/cari?' + new URLSearchParams({ ...q, v: String(v) })

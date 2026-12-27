@@ -10,7 +10,8 @@ import { setTheme } from './theme.ts'
 import { act, api, qc, toast, useGet } from './lib.ts'
 import { Asker, Menu, type MenuItem } from './controls.tsx'
 import { Empty, LangPick, Face, Loading, Private, Problem, Sheet, Toasts, Weave } from './ui.tsx'
-import { Home, NewProject, Notices, Overview, People, Requests } from './pages.tsx'
+import { Boards } from './board.tsx'
+import { Home, NewProject, Notices, People, Requests } from './pages.tsx'
 import { ProjectPage, Projects } from './project.tsx'
 import { Mark, Search, viewHref } from './find.tsx'
 import { Company } from './channels.tsx'
@@ -101,7 +102,7 @@ function Shell({ u }: { u: any }) {
     <header className="top"><Link href="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Selaras</Link><Link href="/cari" className="icon" aria-label={T('Cari')}><SearchI /></Link>{bellB}</header>
     <div className="run-m"><TimerBar open={open} /></div>
     <main className="main"><Strips /><PlanStrip /><Suspense fallback={<Loading />}><Switch>
-      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Overview open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/masa"><TimePage open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/dokumen-api"><ApiDoc /></Route><Route path="/ahli"><People /></Route><Route path="/resit/:id">{p => <Receipt id={p.id} />}</Route><Route path="/pemilik/:tab?">{p => <OwnerPage tab={p.tab} />}</Route><Route path="/syarikat/:ch?">{p => <Company ch={p.ch} />}</Route>
+      <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Boards open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/masa"><TimePage open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/dokumen-api"><ApiDoc /></Route><Route path="/ahli"><People /></Route><Route path="/resit/:id">{p => <Receipt id={p.id} />}</Route><Route path="/pemilik/:tab?">{p => <OwnerPage tab={p.tab} />}</Route><Route path="/syarikat/:ch?">{p => <Company ch={p.ch} />}</Route>
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></Suspense></main>
     <nav className="tabbar" aria-label="Menu">{[MAIN[0], PROJ].map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/masa', '/pantau', '/permohonan', '/ahli', '/cuti', '/syarikat', '/pemilik', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
     {more && <Sheet title={u.org_name} onClose={() => setMore(false)}><div className="more"><Link href="/akaun" className="more-me" onClick={() => setMore(false)}><Face name={u.name} id={u.id} size={44} /><span>{u.name}<small>{T('Akaun, warna dan log masuk')}</small></span></Link>

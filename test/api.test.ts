@@ -118,7 +118,7 @@ test('sprint: satu aktif, kerja belum siap balik ke backlog', async () => {
   const [a, b] = (await admin('GET', `/projects/${p.id}`)).sprints; const i = await admin('POST', `/projects/${p.id}/items`, { title: 'K', sprint_id: a.id })
   await admin('POST', `/projects/${p.id}/sprints/${a.id}/start`); await admin('POST', `/projects/${p.id}/sprints/${b.id}/start`, undefined, 409)
   await admin('POST', `/projects/${p.id}/sprints/${a.id}/close`); assert.equal((await admin('GET', `/items/${i.id}`)).sprint_id, null)
-  await admin('GET', `/projects/${p.id}/report`); await admin('GET', '/overview')
+  await admin('GET', `/projects/${p.id}/report`); await admin('GET', '/card/load')
 })
 test('akses: viewer, admin terakhir, dan ahli dibuang', async () => {
   await admin('PATCH', `/members/${adminId}`, { role: 'member' }, 400)
@@ -792,4 +792,20 @@ test('panduan mula: project dan kerja pertama dibuat sekali, dan langkah dikira 
   const M = client(); await M('POST', `/invites/${token}/accept`, { name: 'Rakan', password: 'rahsia123' }); assert.equal((await M('GET', '/me')).fresh, false); assert.equal(await done(M), ''); await M('POST', '/guide/start', { lang: 'ms', teams: [{ template: 'umum', name: 'X' }] }, 403)
   await M('POST', `/items/${(await B('GET', '/home')).mine[0].id}/comments`, { body: 'hai' }); await M('PATCH', '/me', { theme: '#007f6d' }); assert.equal(await done(M), 'work,theme')
   await B('PATCH', '/guide', { state: 'off' }); assert.equal(await done(B), 'off'); assert.equal(await done(M), 'work,theme')
+})
+
+test('papan pantau: susunan sendiri, perkongsian, dan data ikut akses orang yang membuka', async () => {
+  await joinOrg('papan@x.test'); const V = await cookieOf('papan@x.test'), as = async (c: string, m: string, p: string, b?: any, want = 200) => { const r = await raw(c, m, p, b && JSON.stringify(b)); const j: any = await r.json(); assert.equal(r.status, want, `${m} ${p} ${JSON.stringify(j)}`); return j }
+  const p = await mk('umum', 'PAP', 'private'), today = (await admin('GET', '/me')).today; for (const [t, d] of [['PapA', '2020-01-01'], ['PapB', null], ['PapC', null]] as const) await admin('POST', `/projects/${p.id}/items`, { title: t, due_date: d, assignee_id: adminId })
+  const i = (await admin('GET', '/search?q=PapC'))[0], st = p.statuses.at(-1).id; await admin('PATCH', `/items/${i.id}`, { status_id: st })
+  const card = { id: 'x1', kind: 'number', w: 1, title: 'Pap', color: '#5347D9', query: { q: 'Pap', palsu: 'x' } }
+  await admin('POST', '/boards', { name: 'P', shared: false, cards: [{ ...card, query: {} }] }, 400); await admin('POST', '/boards', { name: 'P', shared: false, cards: [card, card] }, 400); await admin('POST', '/boards', { name: 'P', shared: false, cards: [{ id: 'z', kind: 'lain', w: 1 }] }, 400)
+  const { id } = await admin('POST', '/boards', { name: 'Isnin', shared: false, cards: [card, { id: 'x2', kind: 'status', w: 2, projects: [p.id] }] }); assert.deepEqual((await admin('GET', '/boards')).find((b: any) => b.id === id).cards[0].query, { q: 'Pap' })
+  assert.ok(!(await as(V, 'GET', '/boards')).some((b: any) => b.id === id)); await as(V, 'PATCH', `/boards/${id}`, { name: 'x' }, 404); await admin('PATCH', `/boards/${id}`, { shared: true })
+  assert.equal((await as(V, 'GET', '/boards')).find((b: any) => b.id === id).can_edit, false); await as(V, 'PATCH', `/boards/${id}`, { name: 'x' }, 403); await as(V, 'DELETE', `/boards/${id}`, undefined, 403); assert.ok(!(await outsider('GET', '/boards')).length); await outsider('DELETE', `/boards/${id}`, undefined, 404)
+  assert.deepEqual(await admin('GET', '/card/number?q=Pap'), { n: 3, late: 1 }); assert.deepEqual(await as(V, 'GET', '/card/number?q=Pap'), { n: 0, late: 0 }); await admin('GET', '/card/number', undefined, 400); assert.equal((await admin('GET', '/card/list?q=Pap')).length, 3)
+  const q = `?projects=${p.id}`; assert.deepEqual(await admin('GET', '/card/status' + q), { todo: 2, doing: 0, done: 1 }); assert.deepEqual(await as(V, 'GET', '/card/status' + q), { todo: 0, doing: 0, done: 0 })
+  const f = await admin('GET', '/card/flow' + q); assert.equal(f.length, 8); assert.deepEqual([f[7].created, f[7].done], [3, 1]); assert.ok(f[7].week <= today); assert.deepEqual((await admin('GET', '/card/load' + q)).map((x: any) => [x.open, x.overdue]), [[2, 1]]); assert.equal((await admin('GET', '/card/attention' + q)).length, 1); assert.deepEqual(await as(V, 'GET', '/card/attention' + q), [])
+  const s = await admin('POST', `/projects/${p.id}/sprints`, { name: 'S1', goal: '', start_date: null, end_date: null }); await db.q("UPDATE sprints SET state='active' WHERE project_id=$1", [p.id]); assert.ok(s); assert.deepEqual((await admin('GET', '/card/sprints' + q)).map((x: any) => [x.name, x.n]), [['S1', 0]]); assert.equal((await as(V, 'GET', '/card/sprints' + q)).length, 0); await admin('GET', '/card/lain', undefined, 404)
+  for (let n = 1; n < 10; n++) await admin('POST', '/boards', { name: 'B' + n, shared: false, cards: [] }); await admin('POST', '/boards', { name: 'lebih', shared: false, cards: [] }, 400); await admin('DELETE', `/boards/${id}`)
 })

@@ -15,6 +15,7 @@ import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createScan, Down, VIRUS, type Scan } from './scan.ts'
+import { boardRoutes } from './boards.ts'
 import { guideRoutes, isNew } from './guide.ts'
 import { HELD, heldPath } from './orgs.ts'
 import { barred, billingRoutes, createBilling, FULL, isOwner, LOCKED, NOMOD, payPublic, shut, standing, type Billing } from './billing.ts'
@@ -741,13 +742,6 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
     const [{ n: doneWeek }] = await db.q(`SELECT count(*)::int n FROM items i JOIN projects p ON p.id=i.project_id WHERE i.assignee_id=$1 AND i.done_at>now()-interval '7 days' AND ${visible(u)}`, [u.id])
     return c.json({ mine, approvals, weave, done_week: doneWeek })
   })
-  app.get('/api/overview', async c => {
-    const u = c.get('user'), d = today()
-    return c.json({
-      attention: await db.q(`${ITEM} WHERE i.done_at IS NULL AND NOT p.archived AND (i.due_date<$1::date OR i.blocked IS NOT NULL) AND ${visible(u)} ORDER BY i.due_date NULLS LAST LIMIT 50`, [d]),
-      load: await db.q(`SELECT a.id,a.name,count(*)::int open,count(*) FILTER(WHERE i.due_date<$1::date)::int overdue,count(*) FILTER(WHERE i.due_date BETWEEN $1::date AND $1::date+7)::int soon FROM items i JOIN projects p ON p.id=i.project_id JOIN users a ON a.id=i.assignee_id WHERE i.done_at IS NULL AND NOT p.archived AND ${visible(u)} GROUP BY a.id ORDER BY open DESC,a.name`, [d]),
-    })
-  })
   app.get('/api/projects/:id/report', async c => {
     const p = await project(db, c.get('user'), num(c))
     return c.json({
@@ -761,6 +755,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
     const u = c.get('user'), f = clean(c.req.query()), v: unknown[] = []
     return c.json(await db.q(`${ITEM} WHERE ${visible(u)} AND ${where(f, u.id, v)} ORDER BY ${order(f)} LIMIT ${c.req.query('semua') === '1' ? 5000 : 100}`, v))
   })
+  boardRoutes(app, { db, fail, body, num, visible, ITEM })
   viewRoutes(app, { db, fail, body, num, visible })
   timeRoutes(app, { db, fail, body, num, visible, item, project })
   app.get('/api/notifications', async c => {

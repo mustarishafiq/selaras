@@ -127,6 +127,8 @@ WITH x AS (SELECT i.id,i.sprint_id,i.done_at,i.points,i.estimate,s.started_at FR
 CREATE TABLE IF NOT EXISTS views(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, name text NOT NULL, color text NOT NULL, query jsonb NOT NULL, shared boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS views_org ON views(org_id);
 CREATE TABLE IF NOT EXISTS view_pins(view_id int NOT NULL REFERENCES views ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY(view_id,user_id));
+CREATE TABLE IF NOT EXISTS boards(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, name text NOT NULL, cards jsonb NOT NULL, shared boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS boards_org ON boards(org_id);
 CREATE TABLE IF NOT EXISTS tickets(hash text PRIMARY KEY, kind text NOT NULL, data jsonb NOT NULL, tries int NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL);
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS api_who text NOT NULL DEFAULT 'all' CHECK(api_who IN('all','admin','off'));
 CREATE TABLE IF NOT EXISTS api_keys(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, name text NOT NULL, hash text NOT NULL UNIQUE, tail text NOT NULL, can_write boolean NOT NULL, expires_at timestamptz, used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
@@ -189,7 +191,7 @@ ALTER TABLE orgs ADD COLUMN IF NOT EXISTS seen_at timestamptz;
 UPDATE orgs o SET seen_at=(SELECT max(a.created_at) FROM activity a JOIN items i ON i.id=a.item_id JOIN projects p ON p.id=i.project_id WHERE p.org_id=o.id) WHERE seen_at IS NULL;
 CREATE TABLE IF NOT EXISTS org_log(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, who text NOT NULL, kind text NOT NULL, data jsonb NOT NULL DEFAULT '{}', at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS org_log_org ON org_log(org_id);
-CREATE OR REPLACE FUNCTION has_mod(o int, m text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT g.held_at IS NULL AND (NOT b.enabled OR g.plan_exempt OR m=ANY(p.mods) OR EXISTS(SELECT 1 FROM org_mods x WHERE x.org_id=g.id AND x.mod=m AND x.until>now()-interval '7 days')) FROM orgs g CROSS JOIN billing b LEFT JOIN plans p ON CASE WHEN g.plan_until>now()-interval '7 days' THEN p.id=g.plan_id ELSE p.free END WHERE g.id=o $f$;
+CREATE OR REPLACE FUNCTION has_mod(o int, m text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT g.held_at IS NULL AND (NOT b.enabled OR g.plan_exempt OR m=ANY(p.mods) OR EXISTS(SELECT 1 FROM org_mods x WHERE x.org_id=g.id AND x.mod=m AND x.until>now()-interval '7 days')) FROM orgs g CROSS JOIN (SELECT enabled FROM billing LIMIT 1) b LEFT JOIN plans p ON CASE WHEN g.plan_until>now()-interval '7 days' THEN p.id=g.plan_id ELSE p.free END WHERE g.id=o $f$;
 CREATE INDEX IF NOT EXISTS bills_org ON bills(org_id,id DESC);
 CREATE INDEX IF NOT EXISTS bills_wait ON bills(state,id DESC) WHERE state IN('open','review');
 CREATE INDEX IF NOT EXISTS bills_gate ON bills(gateway,gateway_ref);
@@ -201,6 +203,8 @@ export async function openDb(url = process.env.DATABASE_URL, dir = process.env.D
   if (url) {
     pg.types.setTypeParser(DATE, v => v)
     const pool = new pg.Pool({ connectionString: url })
+    // Query di sini kecil dan kerap. JIT hanya menambah ratusan milisaat bila anggaran PostgreSQL tersasar.
+    pool.on('connect', c => { c.query('SET jit=off').catch(() => {}) })
     db = {
       q: async (s, p) => (await pool.query(s, p as any[])).rows,
       tx: async fn => {

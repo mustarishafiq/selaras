@@ -79,6 +79,15 @@ Selepas itu **Langkah mula** muncul di Kerja saya. Admin, staff dan akaun lihat 
 - Cara log masuk hanya boleh ditambah atau dibuang dalam 15 minit selepas log masuk.
 - Bila pemilik email mengesahkan email buat kali pertama (PIN, Google atau link reset), password, passkey dan sesi yang dibuat sebelum itu dibuang. Ini menghalang orang lain mendaftar awal dengan email mereka.
 
+## Papan pantau
+
+Halaman **Pantau** bermula dengan papan asal. Tekan **Susun** untuk menyeret, menambah, mengubah atau membuang kad; simpanan pertama menjadi papan sendiri. Setiap orang boleh ada 10 papan, dan setiap papan boleh dikongsi dengan syarikat.
+
+- Lapan jenis kad: kiraan, senarai kerja, kedudukan kerja, kerja masuk dan siap, beban kerja, kesihatan project, perlu perhatian, dan sprint aktif.
+- Kiraan dan senarai guna tapisan pantas atau tapisan disimpan. Tapisan disalin ke dalam kad, jadi mengubah tapisan asal tidak mengubah kad.
+- Papan yang dikongsi hanya menunjukkan kerja yang orang itu sendiri boleh lihat.
+- Papan dikemas kini setiap minit, dan ada **Skrin penuh** untuk TV pejabat.
+
 ## Kerja berulang
 
 Menu tiga titik pada project, atau baris "Ulang" dalam sesuatu kerja. Diperiksa setiap 10 minit bersama alert.
