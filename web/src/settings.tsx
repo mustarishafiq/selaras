@@ -2,11 +2,12 @@ import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { useState } from 'react'
 import { ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Link } from 'wouter'
-import { COLORS, PRIORITIES, VIEWS } from '../../shared/templates.ts'
+import { COLORS, VIEWS } from '../../shared/templates.ts'
 import { act, useGet } from './lib.ts'
 import { ask } from './controls.tsx'
 import { Empty, Row } from './ui.tsx'
 import { LockDot, Locked, can } from './lock.tsx'
+import { Rules } from './rules.tsx'
 import { Repos } from './repo.tsx'
 
 const CAT: Record<string, string> = { todo: T('Belum mula'), doing: T('Sedang jalan'), done: T('Siap') }, KIND: Record<string, string> = { text: T('Teks'), number: T('Nombor'), money: T('Duit (RM)'), date: T('Tarikh'), select: T('Pilihan'), checkbox: T('Ya atau tidak') }
@@ -14,7 +15,7 @@ export function SettingsPage({ p }: { p: any }) {
   const [tab, setTab] = useState('asas'), base = `/projects/${p.id}`, save = (b: any) => act('PATCH', base, b, T('Disimpan'))
   if (!p.can_manage) return <Empty title={T('Hanya admin atau ketua project boleh ubah setting.')}><Link className="btn ghost" href={`/p/${p.id}`}>{T('Kembali ke project')}</Link></Empty>
   return <div className="settings"><nav aria-label={T('Bahagian setting')}>{[['asas', T('Asas')], ['aliran', T('Aliran kerja')], ['field', T('Maklumat & borang')], ['alert', T('Alert')], ['auto', 'Automation'], ['repo', 'Repo'], ['akses', T('Akses')]].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}{k === 'repo' && <LockDot m="repo" />}</button>)}</nav>
-    <div key={tab}>{tab === 'asas' ? <Basic p={p} save={save} /> : tab === 'aliran' ? <Flow p={p} base={base} /> : tab === 'field' ? <Fields p={p} base={base} save={save} /> : tab === 'alert' ? <Alerts p={p} save={save} /> : tab === 'auto' ? <Auto p={p} base={base} /> : tab === 'repo' ? !can('repo') ? <Locked m="repo" /> : <Repos p={p} base={base} /> : <Access p={p} save={save} />}</div></div>
+    <div key={tab}>{tab === 'asas' ? <Basic p={p} save={save} /> : tab === 'aliran' ? <Flow p={p} base={base} /> : tab === 'field' ? <Fields p={p} base={base} save={save} /> : tab === 'alert' ? <Alerts p={p} save={save} /> : tab === 'auto' ? <Rules p={p} base={base} /> : tab === 'repo' ? !can('repo') ? <Locked m="repo" /> : <Repos p={p} base={base} /> : <Access p={p} save={save} />}</div></div>
 }
 function Basic({ p, save }: any) {
   const [f, setF] = useState({ name: p.name, about: p.about, item_name: p.item_name, types: p.types.join(', ') })
@@ -44,14 +45,6 @@ function Fields({ p, base, save }: any) {
 function Alerts({ p, save }: any) {
   const a = p.alerts, set = (b: any) => save({ alerts: { ...a, ...b } }), days = () => [0, 1, 2, 3, 5, 7, 14, 30].map(n => <option key={n} value={n}>{n ? T('Selepas {0} hari', n) : T('Jangan hantar')}</option>)
   return <section className="stack"><h2>{T('Alert')}</h2><p className="muted">{T('Tugasan baru, mention dan kelulusan sentiasa dihantar terus.')}</p><label className="check"><input type="checkbox" checked={a.due_soon} onChange={e => set({ due_soon: e.target.checked })} />{T('Ingatkan pemilik sehari sebelum tarikh siap')}</label><label className="check"><input type="checkbox" checked={a.overdue} onChange={e => set({ overdue: e.target.checked })} />{T('Beritahu pemilik bila kerja lewat')}</label>{p.modules.includes('time') && <label className="check"><input type="checkbox" checked={a.over_time ?? true} onChange={e => set({ over_time: e.target.checked })} />{T('Beritahu ketua bila masa melebihi anggaran')}</label>}<Row label={T('Beritahu ketua bila kerja lewat')}><select value={a.escalate_days} onChange={e => set({ escalate_days: +e.target.value })}>{days()}</select></Row><Row label={T('Ingatkan bila tiada update')}><select value={a.stale_days} onChange={e => set({ stale_days: +e.target.value })}>{days()}</select></Row></section>
-}
-function Auto({ p, base }: any) {
-  const [r, setR] = useState({ event: 'created', status_id: p.statuses[0].id, action: 'assign', value: '' }), st = (id: number) => p.statuses.find((s: any) => s.id === id)?.name
-  const say = (x: any) => `${x.event === 'created' ? T('Bila {0} baru dibuat', p.item_name) : T('Bila status jadi {0}', st(x.status_id))}, ${x.action === 'assign' ? T('tugaskan kepada {0}', p.people.find((y: any) => y.id === +x.value)?.name ?? T('(tiada akses)')) : x.action === 'priority' ? T('keutamaan jadi {0}', T(PRIORITIES[+x.value])) : x.action === 'due_in' ? T('tarikh siap {0} hari lagi', x.value) : T('tulis komen "{0}"', x.value)}`
-  return <section><h2>Automation</h2>{!p.rules.length && <p className="muted">{T('Belum ada. Biar sistem buat kerja yang berulang.')}</p>}<ul className="conf">{p.rules.map((x: any) => <li key={x.id}><div>{say(x)}</div><label className="check"><input type="checkbox" checked={x.enabled} onChange={e => act('PATCH', `${base}/rules/${x.id}`, { enabled: e.target.checked })} />{T('Aktif')}</label><button className="icon" aria-label={T('Padam automation')} onClick={async () => { if (await ask(T('Padam automation ini?'), T('Padam'), say(x))) act('DELETE', `${base}/rules/${x.id}`) }}><Trash2 /></button></li>)}</ul>
-    <form className="stack boxed" onSubmit={async e => { e.preventDefault(); if (await act('POST', `${base}/rules`, r, T('Automation ditambah'))) setR({ ...r, value: '' }) }}><Row label={T('Bila')}><select value={r.event} onChange={e => setR({ ...r, event: e.target.value })}><option value="created">{T('{0} baru dibuat', p.item_name)}</option><option value="status">{T('Status bertukar ke')}</option></select></Row>{r.event === 'status' && <Row label="Status"><select value={r.status_id} onChange={e => setR({ ...r, status_id: +e.target.value })}>{p.statuses.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Row>}
-      <Row label={T('Buat ini')}><select value={r.action} onChange={e => setR({ ...r, action: e.target.value, value: '' })}><option value="assign">{T('Tugaskan kepada')}</option><option value="due_in">{T('Tetapkan tarikh siap')}</option><option value="priority">{T('Tukar keutamaan')}</option><option value="comment">{T('Tulis komen')}</option></select></Row>
-      <Row label={r.action === 'due_in' ? T('Berapa hari lagi') : T('Nilai')}>{r.action === 'assign' || r.action === 'priority' ? <select required value={r.value} onChange={e => setR({ ...r, value: e.target.value })}><option value="">{T('Pilih')}</option>{r.action === 'assign' ? p.people.filter((x: any) => x.role !== 'viewer').map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>) : PRIORITIES.map((x, n) => <option key={x} value={n}>{T(x)}</option>)}</select> : <input required type={r.action === 'due_in' ? 'number' : 'text'} min={0} max={999} value={r.value} onChange={e => setR({ ...r, value: e.target.value })} />}</Row><button className="btn"><Plus size={17} />{T('Tambah automation')}</button></form></section>
 }
 function Access({ p, save }: any) {
   const { data: all = [] } = useGet('/members')

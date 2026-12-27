@@ -4,6 +4,7 @@ import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createScan } from '../server/scan.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
+import { runTimed } from '../server/rules.ts'
 import { runRepeats } from '../server/repeats.ts'
 import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
@@ -100,10 +101,11 @@ test('alert: lewat, naik ke ketua, dan tak berulang', async () => {
   const k = (await staff('GET', '/notifications')).map((n: any) => n.kind); assert.ok(k.includes('stale')); assert.ok(k.includes('digest'))
   assert.equal((await admin('GET', '/projects')).find((x: any) => x.id === p.id).health, 'yellow')
 })
+const RULE = { name: '', event: 'created', status_id: null, days: 0, conds: [], acts: [] as any[] }
 test('automation, field wajib dan mention', async () => {
   const p = await mk('umum', 'AUT')
-  await admin('POST', `/projects/${p.id}/rules`, { event: 'created', status_id: null, action: 'assign', value: String(staffId) })
-  await admin('POST', `/projects/${p.id}/rules`, { event: 'status', status_id: p.statuses[1].id, action: 'due_in', value: '3' })
+  await admin('POST', `/projects/${p.id}/rules`, { ...RULE, acts: [{ kind: 'assign', who: staffId }] })
+  await admin('POST', `/projects/${p.id}/rules`, { ...RULE, event: 'status', status_id: p.statuses[1].id, acts: [{ kind: 'due_in', days: 3 }] })
   await admin('POST', `/projects/${p.id}/fields`, { name: 'Kod', kind: 'text', options: [], required: true })
   await staff('POST', `/projects/${p.id}/fields`, { name: 'X', kind: 'text', options: [], required: false }, 403)
   await admin('POST', `/projects/${p.id}/items`, { title: 'A' }, 400)
@@ -606,7 +608,7 @@ test('webhook: gabung, tandatangan, tapisan, cuba semula dan berhenti', async ()
   await staff('GET', '/webhooks', undefined, 403); await admin('POST', '/webhooks', { name: 'x', url: 'http://a.test', events: all, project_ids: null }, 400); await admin('POST', '/webhooks', { name: 'x', url: 'https://a.test', events: [], project_ids: null }, 400); await outsider('POST', '/webhooks', { name: 'x', url: 'https://a.test', events: all, project_ids: [p.id] }, 400)
   await admin('POST', `/projects/${p.id}/items`, { title: 'sebelum' }); assert.equal((await db.q('SELECT 1 FROM hook_events')).length, 0, 'tiada webhook, tiada rekod')
   const h = await admin('POST', '/webhooks', { name: 'Semua', url: 'https://a.test/h', events: all, project_ids: [p.id] }), s = await admin('POST', '/webhooks', { name: 'Status', url: 'https://b.test/h', events: ['item.status_changed'], project_ids: null })
-  await admin('POST', `/projects/${p.id}/rules`, { event: 'created', status_id: null, action: 'priority', value: '3' })
+  await admin('POST', `/projects/${p.id}/rules`, { ...RULE, acts: [{ kind: 'priority', value: 3 }] })
   const i = await staff('POST', `/projects/${p.id}/items`, { title: 'Satu', assignee_id: adminId, due_date: '2027-05-01' }); let got = await run()
   assert.equal(got.length, 1, 'cipta, tugaskan dan automation jadi satu mesej'); const m = got[0]; assert.equal(m.body.event, 'item.created'); assert.equal(m.body.item.priority, 'urgent'); assert.equal(m.body.item.assignee.id, adminId); assert.equal(m.body.actor.id, staffId)
   assert.equal(m.h['webhook-signature'], 'v1,' + createHmac('sha256', Buffer.from(h.secret.slice(6), 'base64')).update(`${m.h['webhook-id']}.${m.h['webhook-timestamp']}.${m.raw}`).digest('base64'))
@@ -808,4 +810,37 @@ test('papan pantau: susunan sendiri, perkongsian, dan data ikut akses orang yang
   const f = await admin('GET', '/card/flow' + q); assert.equal(f.length, 8); assert.deepEqual([f[7].created, f[7].done], [3, 1]); assert.ok(f[7].week <= today); assert.deepEqual((await admin('GET', '/card/load' + q)).map((x: any) => [x.open, x.overdue]), [[2, 1]]); assert.equal((await admin('GET', '/card/attention' + q)).length, 1); assert.deepEqual(await as(V, 'GET', '/card/attention' + q), [])
   const s = await admin('POST', `/projects/${p.id}/sprints`, { name: 'S1', goal: '', start_date: null, end_date: null }); await db.q("UPDATE sprints SET state='active' WHERE project_id=$1", [p.id]); assert.ok(s); assert.deepEqual((await admin('GET', '/card/sprints' + q)).map((x: any) => [x.name, x.n]), [['S1', 0]]); assert.equal((await as(V, 'GET', '/card/sprints' + q)).length, 0); await admin('GET', '/card/lain', undefined, 404)
   for (let n = 1; n < 10; n++) await admin('POST', '/boards', { name: 'B' + n, shared: false, cards: [] }); await admin('POST', '/boards', { name: 'lebih', shared: false, cards: [] }, 400); await admin('DELETE', `/boards/${id}`)
+})
+
+test('automation: syarat, beritahu, kerja di project lain, kelulusan dan tiada pusingan', async () => {
+  const [fin, finId] = await newbie('auto1@x.test'), [lain] = await newbie('auto2@x.test'), a = await mk('it', 'AUA'), b = await mk('umum', 'AUB', 'private'), rule = (p: any, x: any, want = 200) => admin('POST', `/projects/${p.id}/rules`, { ...RULE, ...x }, want), get = (i: number, c = admin) => c('GET', `/items/${i}`), auto = async (c: any) => (await c('GET', '/notifications')).filter((n: any) => n.kind === 'auto')
+  await admin('POST', `/projects/${a.id}/fields`, { name: 'Jumlah', kind: 'money', options: [], required: false }); const f = String((await admin('GET', `/projects/${a.id}`)).fields.at(-1).id), done = a.statuses.at(-1).id
+  await rule(a, { acts: [] }, 400); await rule(a, { event: 'status', status_id: b.statuses[0].id, acts: [{ kind: 'priority', value: 1 }] }, 400); await rule(a, { event: 'status', status_id: done, acts: [{ kind: 'status', status_id: done }] }, 400); await rule(b, { acts: [{ kind: 'notify', who: [finId], text: '' }] }, 400); await rule(a, { conds: [{ k: 'field', id: f, op: 'gt', v: 'banyak' }], acts: [{ kind: 'priority', value: 1 }] }, 400); await fin('GET', `/projects/${a.id}/rules`, undefined, 403); await fin('POST', `/projects/${a.id}/rules`, { ...RULE, acts: [{ kind: 'priority', value: 1 }] }, 403)
+  // Syarat jumlah, dan alert kepada orang tertentu
+  await rule(a, { name: 'Besar', conds: [{ k: 'field', id: f, op: 'gt', v: 1000 }], acts: [{ kind: 'notify', who: [finId, 'assignee'], text: 'Semak {kod}' }, { kind: 'priority', value: 3 }] })
+  const kecil = await admin('POST', `/projects/${a.id}/items`, { title: 'Kecil', vals: { [f]: 1000 } }); assert.equal(kecil.priority, 1); assert.equal((await auto(fin)).length, 0)
+  const besar = await admin('POST', `/projects/${a.id}/items`, { title: 'Besar', vals: { [f]: 1001 } }); assert.equal(besar.priority, 3); assert.equal((await auto(fin))[0].text, `Semak ${besar.code}: ${besar.code} Besar`)
+  // Siap di sini, kerja baru di project private. Peraturan balas tidak berpusing.
+  const r = await rule(a, { event: 'status', status_id: done, acts: [{ kind: 'create', to: b.id, title: 'Bayar {tajuk}', who: adminId, days: 2 }] }); await rule(b, { acts: [{ kind: 'create', to: a.id, title: 'Balik {tajuk}', who: null, days: null }] })
+  await lain('PATCH', `/items/${besar.id}`, { status_id: done }); const nb = await admin('GET', `/projects/${b.id}/items`); assert.deepEqual(nb.map((i: any) => [i.title, i.assignee_id, i.due_date]), [['Bayar Besar', adminId, addDays(today(), 2)]]); assert.equal((await admin('GET', `/projects/${a.id}/items`)).filter((i: any) => i.title.startsWith('Balik')).length, 1); await lain('GET', `/items/${nb[0].id}`, undefined, 404)
+  assert.ok((await get(besar.id)).activity.some((x: any) => x.text === `automation: buat ${nb[0].code}`))
+  // Project tujuan hilang: perubahan orang itu tetap jadi, ralat dicatat
+  await admin('PATCH', `/projects/${b.id}`, { archived: true }); await lain('PATCH', `/items/${kecil.id}`, { status_id: done }); assert.equal((await get(kecil.id)).status_id, done); assert.equal((await admin('GET', `/projects/${a.id}/rules`)).find((x: any) => x.id === r.id).last_note, 'Project tujuan tidak boleh dicapai'); assert.equal((await admin('GET', `/projects/${a.id}/rules/${r.id}/runs`)).length, 2)
+  // Subtask semua siap, dan kelulusan tidak dilangkau walaupun pelulus yang menggerakkan
+  const c = await mk('umum', 'AUC'), last = c.statuses.at(-1).id; await admin('POST', `/projects/${c.id}/fields`, { name: 'Kod', kind: 'text', options: [], required: true }); const kod = (await admin('GET', `/projects/${c.id}`)).fields[0].id; await admin('PATCH', `/projects/${c.id}/statuses/${last}`, { needs_approval: true, approver_id: adminId }); await rule(c, { event: 'subs', acts: [{ kind: 'status', status_id: last }] }); await rule(c, { conds: [{ k: 'type', v: [c.types[0]] }], acts: [{ kind: 'create', to: 'sub', title: 'Semak {tajuk}', who: null, days: null }] })
+  const par = await admin('POST', `/projects/${c.id}/items`, { title: 'Induk', vals: { [kod]: 'K' } }), [kid, ...more] = (await admin('GET', `/projects/${c.id}/items`)).filter((i: any) => i.parent_id === par.id); assert.equal(more.length, 0); assert.equal(kid.title, 'Semak Induk'); assert.equal((await admin('GET', `/projects/${c.id}/items`)).length, 2)
+  await admin('PATCH', `/items/${kid.id}`, { status_id: last }); const ip = await get(par.id); assert.notEqual(ip.status_id, last); assert.equal(ip.pending, true)
+  // Ditolak
+  await rule(c, { event: 'rejected', acts: [{ kind: 'comment', text: 'Sila betulkan {kod}' }] }); await admin('POST', `/approvals/${ip.approval.id}/decide`, { approve: false, note: 'Belum' }); assert.ok((await get(par.id)).comments.some((x: any) => x.body === `Sila betulkan ${par.code}`))
+  // Ubah dan matikan
+  await admin('PATCH', `/projects/${a.id}/rules/${r.id}`, { enabled: false }); await admin('PATCH', `/projects/${a.id}/rules/${r.id}`, { ...RULE, name: 'Baru', acts: [{ kind: 'priority', value: 0 }] }); const now = (await admin('GET', `/projects/${a.id}/rules`)).find((x: any) => x.id === r.id); assert.deepEqual([now.name, now.enabled, now.event], ['Baru', false, 'created']); await admin('PATCH', `/projects/${b.id}/rules/${r.id}`, { enabled: true }, 404)
+})
+test('automation ikut masa: sekali bagi setiap tarikh, dan alert pukal dikira', async () => {
+  const [st, stId] = await newbie('auto3@x.test'), p = await mk('umum', 'AUD'), t = today(), add = (title: string, due: string | null) => admin('POST', `/projects/${p.id}/items`, { title, due_date: due, assignee_id: stId }), auto = async (c: any) => (await c('GET', '/notifications')).filter((n: any) => n.kind === 'auto')
+  for (const [event, days] of [['late', 2], ['soon', 1]] as const) await admin('POST', `/projects/${p.id}/rules`, { ...RULE, event, days, acts: [{ kind: 'notify', who: ['assignee', adminId], text: '' }] })
+  const a = await add('TmA', addDays(t, -2)); await add('TmB', addDays(t, -1)); await add('TmC', addDays(t, 1)); await add('TmD', addDays(t, 5)); await add('TmE', addDays(t, -40)); const before = (await auto(admin)).length
+  await runTimed(db); await runTimed(db); assert.deepEqual((await auto(st)).map((n: any) => n.text).sort(), [`Lewat 2 hari: ${a.code} TmA`, `Perlu siap dalam 1 hari: AUD-3 TmC`].sort()); assert.equal((await auto(admin)).length, before + 2, 'penulis automation pun diberitahu')
+  await admin('PATCH', `/items/${a.id}`, { due_date: addDays(t, 1) }); await runTimed(db); assert.equal((await auto(st)).length, 3, 'tarikh baru, kiraan baru')
+  await admin('POST', `/projects/${p.id}/rules`, { ...RULE, acts: [{ kind: 'notify', who: [stId], text: 'Mula' }] })
+  await admin('POST', `/projects/${p.id}/items/bulk`, { items: Array.from({ length: 6 }, (_, n) => ({ title: 'P' + n })), link: false }); const l = (await auto(st)).slice(0, 4).map((n: any) => n.text); assert.equal((await auto(st)).length, 7); assert.ok(l.includes('3 lagi kerja daripada automation'), l.join())
 })

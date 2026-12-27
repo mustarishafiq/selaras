@@ -13,7 +13,8 @@ export function Pop({ at, onClose, label, className = '', children }: { at: HTML
     const e = ref.current!; e.showPopover()
     if (innerWidth > 700) { const r = at.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight; e.style.left = `${Math.max(8, r.left + w > innerWidth - 24 ? r.right - w : r.left)}px`; e.style.top = `${r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, innerHeight - h - 8))}px` }
     e.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true })
-    const off = (x: Event) => { if (!(x.target instanceof Node && e.contains(x.target))) onClose() }
+    // Tutup hanya kalau butangnya betul-betul bergerak, bukan kerana event scroll yang lewat sampai.
+    const y = at.getBoundingClientRect().top, off = (x: Event) => { if (!(x.target instanceof Node && e.contains(x.target)) && Math.abs(at.getBoundingClientRect().top - y) > 2) onClose() }
     addEventListener('resize', onClose); if (innerWidth > 700) addEventListener('scroll', off, true)
     return () => { removeEventListener('resize', onClose); removeEventListener('scroll', off, true) }
   }, [])

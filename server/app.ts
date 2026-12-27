@@ -21,6 +21,7 @@ import { HELD, heldPath } from './orgs.ts'
 import { barred, billingRoutes, createBilling, FULL, isOwner, LOCKED, NOMOD, payPublic, shut, standing, type Billing } from './billing.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
 import { repoRoutes } from './repos.ts'
+import { ruleRoutes, runRules, type Chain } from './rules.ts'
 import { releaseRoutes } from './releases.ts'
 import { sprintRoutes } from './sprints.ts'
 import { timeRoutes } from './time.ts'
@@ -33,7 +34,7 @@ import { MAX_IMPORT } from '../shared/import.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
 
-export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; org_id: number; org_name: string; lang?: string | null }
+export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; org_id: number; org_name: string; lang?: string | null; chain?: Chain; quiet?: Map<number, any[]> }
 type Env = { Variables: { user: User } }
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -65,13 +66,13 @@ const num = (c: Context, k = 'id') => { const n = Number(c.req.param(k)); return
 export const visible = (u: User) => `(p.org_id=${+u.org_id} AND (${u.role === 'admin'} OR p.visibility='org' OR p.lead_id=${+u.id} OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=${+u.id})))`
 // Alert hanya dipaparkan selagi orang itu masih ada akses, atau ia keputusan untuk permohonannya sendiri.
 export const noticeAccess = (u: User, me: string) => ({ open: `(i.id IS NOT NULL AND ${visible(u)})`, sql: `(n.item_id IS NULL OR ${visible(u)} OR (n.kind IN('decision','done') AND i.reporter_id=${me}))` })
-const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name, (SELECT v.name FROM releases v WHERE v.id=i.release_id) release_name, (SELECT v.state FROM code_refs v WHERE v.item_id=i.id AND v.kind='pr' ORDER BY v.state IN('open','draft') DESC,v.at DESC,v.id DESC LIMIT 1) pr,
+export const ITEM = `SELECT i.*, p.key||'-'||i.num code, p.name project_name, p.color, s.name status_name, s.category, a.name assignee_name, r.name reporter_name, (SELECT v.name FROM releases v WHERE v.id=i.release_id) release_name, (SELECT v.state FROM code_refs v WHERE v.item_id=i.id AND v.kind='pr' ORDER BY v.state IN('open','draft') DESC,v.at DESC,v.id DESC LIMIT 1) pr,
   (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id) kids, (SELECT count(*)::int FROM items k WHERE k.parent_id=i.id AND k.done_at IS NOT NULL) kids_done,
   (SELECT count(*)::int FROM comments k WHERE k.item_id=i.id) comment_count, (SELECT coalesce(sum(k.mins),0)::int FROM worklogs k WHERE k.item_id=i.id) spent, (SELECT count(*)::int FROM files k WHERE k.item_id=i.id) file_count, EXISTS(SELECT 1 FROM approvals k WHERE k.item_id=i.id AND k.state='pending') pending,
   (SELECT string_agg(p.key||'-'||k.num,', ' ORDER BY k.num) FROM links l JOIN items k ON k.id=l.from_id WHERE l.to_id=i.id AND k.done_at IS NULL) waiting
   FROM items i JOIN projects p ON p.id=i.project_id JOIN statuses s ON s.id=i.status_id LEFT JOIN users a ON a.id=i.assignee_id LEFT JOIN users r ON r.id=i.reporter_id`
 
-async function project(db: DB, u: User, pid: number, level: 'read' | 'write' | 'manage' = 'read') {
+export async function project(db: DB, u: User, pid: number, level: 'read' | 'write' | 'manage' = 'read') {
   const [p] = await db.q(`SELECT p.* FROM projects p WHERE p.id=$1 AND ${visible(u)}`, [pid])
   if (!p) fail(404, 'Project tidak dijumpai')
   if (level !== 'read' && u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
@@ -85,8 +86,8 @@ async function item(db: DB, u: User, iid: number, write = false) {
   return i
 }
 export const people = (db: DB, p: any) => db.q(`SELECT u.id,u.name,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.org_id=$1 AND ($2='org' OR m.role='admin' OR u.id=$3 OR EXISTS(SELECT 1 FROM project_members x WHERE x.project_id=$4 AND x.user_id=u.id)) ORDER BY u.name`, [p.org_id, p.visibility, p.lead_id, p.id])
-const log = (db: DB, iid: number, uid: number | null, text: string) => db.q('INSERT INTO activity(item_id,user_id,text) VALUES($1,$2,$3)', [iid, uid, text])
-const follow = (db: DB, iid: number, uid: number) => db.q('INSERT INTO followers VALUES($1,$2) ON CONFLICT DO NOTHING', [iid, uid])
+export const log = (db: DB, iid: number, uid: number | null, text: string) => db.q('INSERT INTO activity(item_id,user_id,text) VALUES($1,$2,$3)', [iid, uid, text])
+export const follow = (db: DB, iid: number, uid: number) => db.q('INSERT INTO followers VALUES($1,$2) ON CONFLICT DO NOTHING', [iid, uid])
 export const notify = async (db: DB, u: User, to: (number | null)[], iid: number, kind: string, text: string) => {
   for (const t of new Set(to)) if (t && t !== u.id) await db.q('INSERT INTO notifications(org_id,user_id,item_id,kind,text) VALUES($1,$2,$3,$4,$5)', [u.org_id, t, iid, kind, text])
 }
@@ -129,16 +130,18 @@ async function applyStatus(db: DB, u: User, p: any, i: any, to: any) {
   if (to.category === 'done') await notify(db, u, [i.reporter_id], i.id, 'done', `${i.code} siap: ${i.title}`)
   if (to.category === 'done' && i.category !== 'done') for (const n of await db.q(`${ITEM} JOIN links l ON l.to_id=i.id AND l.from_id=$1 WHERE i.done_at IS NULL AND NOT EXISTS(SELECT 1 FROM links x JOIN items k ON k.id=x.from_id WHERE x.to_id=i.id AND k.done_at IS NULL)`, [i.id]))
     await notify(db, u, [n.assignee_id], n.id, 'ready', `Boleh mula sekarang: ${n.code} ${n.title}`)
-  await runRules(db, u, p, i.id, 'status', to.id)
+  await runRules(db, u, p, i.id, 'status', { status: to.id, note: `Status jadi ${to.name}`, quiet: u.quiet })
+  if (to.category === 'done' && i.category !== 'done' && i.parent_id && !(await db.q('SELECT 1 FROM items WHERE (parent_id=$1 OR id=$1) AND (id=$1)=(done_at IS NOT NULL) LIMIT 1', [i.parent_id])).length) await runRules(db, u, p, i.parent_id, 'subs', { note: 'Semua subtask siap', quiet: u.quiet })
 }
-async function changeStatus(db: DB, u: User, p: any, i: any, toId: number) {
+export async function changeStatus(db: DB, u: User, p: any, i: any, toId: number) {
   if (i.status_id === toId) return false
   const st = await db.q('SELECT * FROM statuses WHERE project_id=$1', [p.id])
   const from = st.find(s => s.id === i.status_id), to = st.find(s => s.id === toId) ?? fail(400, 'Status tidak sah')
   if (from.next_ids && !from.next_ids.includes(toId)) fail(400, `Dari "${from.name}" hanya boleh ke: ${st.filter(s => from.next_ids.includes(s.id)).map(s => s.name).join(', ') || 'tiada'}`)
   if (to.needs_approval) {
     const d = await deciders(db, p, to, i.reporter_id)
-    if (!d.all.includes(u.id)) {
+    // Automation tidak boleh meluluskan bagi pihak pelulus.
+    if (u.chain || !d.all.includes(u.id)) {
       if (!d.all.length) fail(400, 'Tiada orang lain yang boleh meluluskan. Tetapkan pelulus dalam setting project.')
       await db.q(`UPDATE approvals SET state='cancelled',decided_at=now() WHERE item_id=$1 AND state='pending'`, [i.id])
       await db.q('INSERT INTO approvals(item_id,status_id,requested_by) VALUES($1,$2,$3)', [i.id, toId, u.id])
@@ -149,23 +152,6 @@ async function changeStatus(db: DB, u: User, p: any, i: any, toId: number) {
   }
   await applyStatus(db, u, p, i, to)
   return false
-}
-async function runRules(db: DB, u: User, p: any, iid: number, event: string, statusId: number | null) {
-  const rules = await db.q('SELECT * FROM rules WHERE project_id=$1 AND enabled AND event=$2 AND ($2=\'created\' OR status_id=$3) ORDER BY id', [p.id, event, statusId])
-  for (const r of rules) {
-    if (r.action === 'assign') {
-      const who = (await people(db, p)).find(x => x.id === +r.value)
-      if (!who) continue
-      await db.q('UPDATE items SET assignee_id=$1 WHERE id=$2', [who.id, iid]); await follow(db, iid, who.id)
-      const [i] = await db.q(`${ITEM} WHERE i.id=$1`, [iid])
-      await notify(db, u, [who.id], iid, 'assigned', `Ditugaskan kepada anda: ${i.code} ${i.title}`)
-      await log(db, iid, null, `automation: tugaskan kepada ${who.name}`)
-    } else if (r.action === 'priority') {
-      await db.q('UPDATE items SET priority=$1 WHERE id=$2', [+r.value, iid]); await log(db, iid, null, `automation: keutamaan ${PRIORITIES[+r.value]}`)
-    } else if (r.action === 'due_in') {
-      const d = addDays(today(), +r.value); await db.q('UPDATE items SET due_date=$1 WHERE id=$2', [d, iid]); await log(db, iid, null, `automation: tarikh siap ${d}`)
-    } else await db.q('INSERT INTO comments(item_id,body) VALUES($1,$2)', [iid, r.value])
-  }
 }
 const cleanValues = (fields: any[], vals: Record<string, any>) => Object.fromEntries(fields.filter(f => Object.hasOwn(vals, f.id)).map(f => [f.id, vals[f.id] === undefined || vals[f.id] === '' ? null : vals[f.id]]))
 export function fieldError(fields: any[], vals: Record<string, any>, all: boolean) {
@@ -216,8 +202,9 @@ async function updateItem(db: DB, u: User, p: any, i: any, b: z.infer<typeof ite
     for (const k of keys) if (says[k] && (k === 'vals' || k === 'labels' || set[k] !== i[k])) await log(db, i.id, u.id, says[k]())
     if (who && who.id !== i.assignee_id) { await follow(db, i.id, who.id); const job = { id: i.id, text: `Ditugaskan kepada anda: ${i.code} ${b.title ?? i.title}` }; if (quiet) quiet.set(who.id, [...quiet.get(who.id) ?? [], job]); else await notify(db, u, [who.id], i.id, 'assigned', job.text) }
     if (b.blocked && !i.blocked) await notify(db, u, [p.lead_id], i.id, 'blocked', `Tersekat: ${i.code} ${i.title}`)
+    if (b.blocked && !i.blocked) await runRules(db, u, p, i.id, 'blocked', { note: 'Tersekat', quiet })
   }
-  return status_id ? changeStatus(db, u, p, i, status_id) : false
+  return status_id ? changeStatus(db, quiet ? { ...u, quiet } : u, p, i, status_id) : false
 }
 // Tindakan pukal: satu alert ringkas setiap orang, bukan satu untuk setiap kerja.
 async function notifyBatch(db: DB, u: User, q: Map<number, any[]>) {
@@ -225,7 +212,8 @@ async function notifyBatch(db: DB, u: User, q: Map<number, any[]>) {
     else if (who !== u.id) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text) VALUES($1,$2,'assigned',$3)`, [u.org_id, who, `${jobs.length} kerja baru ditugaskan kepada anda`])
 }
 export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof itemPatch> & { title: string }, quiet?: Map<number, any[]>) {
-  const vals = await checkValues(db, p, b.vals ?? {}, true)
+  // Kerja daripada automation dibuat dahulu, field wajibnya diisi kemudian.
+  const vals = await checkValues(db, p, b.vals ?? {}, !u.chain)
   const [s] = await db.q('SELECT id FROM statuses WHERE project_id=$1 ORDER BY position LIMIT 1', [p.id])
   const [{ n }] = await db.q('UPDATE projects SET next_num=next_num+1 WHERE id=$1 RETURNING next_num-1 n', [p.id])
   const [{ id: iid }] = await db.q(`INSERT INTO items(project_id,num,title,type,status_id,reporter_id,rank,vals) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [p.id, n, b.title, b.type ?? p.types[0], s.id, u.id, n, JSON.stringify(vals)])
@@ -233,7 +221,7 @@ export async function createItem(db: DB, u: User, p: any, b: z.infer<typeof item
   const [i] = await db.q(`${ITEM} WHERE i.id=$1`, [iid])
   const { title: _t, vals: _v, status_id: _s, rank: _r, ...rest } = b
   await updateItem(db, u, p, i, rest, quiet)
-  await runRules(db, u, p, iid, 'created', null)
+  await runRules(db, u, p, iid, 'created', { quiet, note: 'Kerja baru' })
   return iid as number
 }
 export async function addComment(t: DB, u: User, i: any, text: string, mentions: number[] = []) {
@@ -446,9 +434,9 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
   })
   app.get('/api/projects/:id', async c => {
     const u = c.get('user'), p = await project(db, u, num(c))
-    const [statuses, fields, sprints, rules, members] = [await db.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), await db.q('SELECT * FROM fields WHERE project_id=$1 ORDER BY position', [p.id]),
-      await db.q('SELECT * FROM sprints WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT * FROM rules WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT user_id FROM project_members WHERE project_id=$1', [p.id])]
-    return c.json({ ...p, statuses, fields, sprints, repo_count: (await db.q('SELECT count(*)::int n FROM repos WHERE project_id=$1', [p.id]))[0].n, releases: await db.q('SELECT id,name,about,due_date,released_on,notes FROM releases WHERE project_id=$1 ORDER BY released_on NULLS LAST,due_date NULLS LAST,id', [p.id]), rules, member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
+    const [statuses, fields, sprints, members] = [await db.q('SELECT * FROM statuses WHERE project_id=$1 ORDER BY position', [p.id]), await db.q('SELECT * FROM fields WHERE project_id=$1 ORDER BY position', [p.id]),
+      await db.q('SELECT * FROM sprints WHERE project_id=$1 ORDER BY id', [p.id]), await db.q('SELECT user_id FROM project_members WHERE project_id=$1', [p.id])]
+    return c.json({ ...p, statuses, fields, sprints, repo_count: (await db.q('SELECT count(*)::int n FROM repos WHERE project_id=$1', [p.id]))[0].n, releases: await db.q('SELECT id,name,about,due_date,released_on,notes FROM releases WHERE project_id=$1 ORDER BY released_on NULLS LAST,due_date NULLS LAST,id', [p.id]), member_ids: members.map(m => m.user_id), people: await people(db, p), can_manage: u.role === 'admin' || p.lead_id === u.id, can_write: u.role !== 'viewer' })
   })
   const list = z.array(z.string().trim().min(1).max(40)).min(1).max(20)
   app.patch('/api/projects/:id', async c => {
@@ -514,18 +502,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
     await db.q('UPDATE fields SET required=$1 WHERE id=$2 AND project_id=$3', [b.required, num(c, 'fid'), p.id]); return c.json({ ok: true })
   })
   app.delete('/api/projects/:id/fields/:fid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM fields WHERE id=$1 AND project_id=$2', [num(c, 'fid'), p.id]); return c.json({ ok: true }) })
-  app.post('/api/projects/:id/rules', async c => {
-    const p = await project(db, c.get('user'), num(c), 'manage')
-    const b = await body(c, z.object({ event: z.enum(['created', 'status']), status_id: id.nullable(), action: z.enum(['assign', 'priority', 'due_in', 'comment']), value: z.string().trim().min(1, 'Isi nilai untuk tindakan').max(500) }))
-    if (b.event === 'status' && !(await db.q('SELECT 1 FROM statuses WHERE id=$1 AND project_id=$2', [b.status_id, p.id])).length) fail(400, 'Pilih status')
-    if (b.action === 'assign' && !(await people(db, p)).some(x => x.id === +b.value)) fail(400, 'Pilih orang yang ada akses')
-    if (b.action === 'priority' && !/^[0-3]$/.test(b.value)) fail(400, 'Pilih keutamaan')
-    if (b.action === 'due_in' && !/^\d{1,3}$/.test(b.value)) fail(400, 'Isi bilangan hari antara 0 dan 999')
-    await db.q('INSERT INTO rules(project_id,event,status_id,action,value) VALUES($1,$2,$3,$4,$5)', [p.id, b.event, b.event === 'status' ? b.status_id : null, b.action, b.value]); return c.json({ ok: true })
-  })
-  app.patch('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'), b = await body(c, z.object({ enabled: z.boolean() })); await db.q('UPDATE rules SET enabled=$1 WHERE id=$2 AND project_id=$3', [b.enabled, num(c, 'rid'), p.id]); return c.json({ ok: true }) })
-  app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
-
+  ruleRoutes(app, { db, fail, body, num })
   guideRoutes(app, { db, fail, body, admin, name, create: createProject, item: createItem })
   sprintRoutes(app, { db, fail, body, num, project, calendar })
   keyRoutes(app, { db, fail, body, num, admin, recent }); billingRoutes(app, billing, { fail, body, num, admin, limit, recent }); hookRoutes(app, { db, hooks, fail, body, num, admin }); pushRoutes(app, { db, push, fail, body, num, limit, sid: c => sha(getCookie(c, 'sid') ?? '') })
@@ -715,6 +692,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
       await log(t, i.id, u.id, (b.approve ? `luluskan ke ${s.name}` : `tolak kelulusan ${s.name}`) + (b.note ? `: ${b.note}` : ''))
       if (b.approve) await applyStatus(t, u, p, i, s)
       await notify(t, u, [a.requested_by, i.assignee_id], i.id, 'decision', `${i.code} ${b.approve ? 'diluluskan' : 'ditolak'}: ${b.note || i.title}`)
+      if (!b.approve) await runRules(t, u, p, i.id, 'rejected', { note: 'Kelulusan ditolak' })
     }); return c.json({ ok: true })
   })
 

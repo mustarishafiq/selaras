@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { openDb } from './db.ts'
 import { createApp } from './app.ts'
 import { runAlerts } from './alerts.ts'
+import { runTimed } from './rules.ts'
 import { runRepeats } from './repeats.ts'
 import { createMail, smtp } from './mail.ts'
 import { createWa } from './wa.ts'
@@ -21,7 +22,7 @@ app.use('*', async (c, next) => { await next(); if (!c.req.path.startsWith('/api
 app.use('*', serveStatic({ root: './web/dist' }))
 app.get('/assets/*', c => c.text('Tidak dijumpai', 404))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))
-const alerts = async () => { await runRepeats(db).catch(e => console.error('Kerja berulang gagal:', e)); await runAlerts(db).catch(e => console.error('Alert gagal:', e)) }
+const alerts = async () => { await runRepeats(db).catch(e => console.error('Kerja berulang gagal:', e)); await runTimed(db).catch(e => console.error('Automation gagal:', e)); await runAlerts(db).catch(e => console.error('Alert gagal:', e)) }
 await alerts()
 const bills = () => billing.tick().catch(e => console.error('Semakan bayaran gagal:', e)); bills(); setInterval(bills, 5 * 60_000)
 setInterval(alerts, 10 * 60_000)

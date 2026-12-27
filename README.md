@@ -88,6 +88,19 @@ Halaman **Pantau** bermula dengan papan asal. Tekan **Susun** untuk menyeret, me
 - Papan yang dikongsi hanya menunjukkan kerja yang orang itu sendiri boleh lihat.
 - Papan dikemas kini setiap minit, dan ada **Skrin penuh** untuk TV pejabat.
 
+## Automation
+
+Dalam **Tetapan project, Automation**. Setiap automation ada satu pencetus (Bila), syarat pilihan (Kalau), dan sehingga lima tindakan (Buat ini).
+
+- Pencetus: kerja baru, status bertukar, semua subtask siap, tersekat, kelulusan ditolak, hampir tarikh siap, dan lewat.
+- Syarat: jenis, keutamaan, penerima, atau nilai mana-mana maklumat tambahan.
+- Tindakan: beritahu orang, buat kerja (subtask, project ini atau project lain), tukar status, tugaskan, tukar keutamaan, tetapkan tarikh siap, tulis komen.
+- Automation tidak boleh meluluskan. Kalau status baru perlu kelulusan, ia dihantar kepada pelulus.
+- Kerja di project lain guna hak orang yang terakhir menyimpan automation itu, dan disemak setiap kali ia berjalan. Field wajibnya boleh diisi kemudian.
+- Satu automation yang membuat kerja hanya berjalan sekali bagi setiap perubahan asal, jadi dua project tidak boleh saling membuat kerja tanpa henti.
+- Tindakan yang gagal tidak membatalkan perubahan orang itu. Sebabnya ada dalam **Rekod larian** (disimpan 180 hari).
+- Import daripada fail tidak menjalankan automation.
+
 ## Kerja berulang
 
 Menu tiga titik pada project, atau baris "Ulang" dalam sesuatu kerja. Diperiksa setiap 10 minit bersama alert.
