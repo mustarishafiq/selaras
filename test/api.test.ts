@@ -60,7 +60,7 @@ before(async () => {
   await outsider('POST', '/auth/signup', { name: 'Luar', email: 'c@x.test', password: 'rahsia123', workspace: 'Dua' })
   staffId = (await staff('GET', '/me')).id; adminId = (await admin('GET', '/me')).id
 })
-const mk = async (template: string, key: string, visibility = 'org') => admin('GET', `/projects/${(await admin('POST', '/projects', { name: key, key, template, visibility })).id}`)
+const mk = async (template: string, key: string, visibility = 'org') => admin('GET', `/projects/${(await admin('POST', '/projects', { name: key, key, template, visibility, lang: 'ms' })).id}`)
 
 test('syarikat lain tidak boleh capai data', async () => {
   const p = await mk('umum', 'ISO'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Rahsia' })
@@ -184,7 +184,7 @@ test('lupa password: tak dedah akaun, link sekali guna, semua sesi ditutup', asy
   assert.equal((await pub('GET', `/auth/reset/${token}`)).email, 'lupa@x.test'); await pub('POST', `/auth/reset/${token}`, { password: 'x' }, 400)
   await pub('POST', `/auth/reset/${token}`, { password: 'baharu1234' }); await pub('GET', '/me'); await w('GET', '/me', undefined, 401)
   await client()('POST', `/auth/reset/${token}`, { password: 'lagi12345' }, 404); await client()('POST', '/auth/login', { email: 'lupa@x.test', password: 'rahsia123' }, 401)
-  await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }, 429)
+  await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); sent.length = 0; await mail.tick(noon()); assert.ok(sent.some(m => m.subject === 'Change your Selaras password'), 'Inggeris ialah bahasa asal'); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }); await pub('POST', '/auth/forgot', { email: 'lupa@x.test' }, 429)
   await db.q(`UPDATE resets SET expires_at=now()`); await db.q('DELETE FROM outbox')
 })
 test('link reset daripada admin: hanya admin, dan tidak boleh ambil alih syarikat lain', async () => {
@@ -215,7 +215,7 @@ test('alert email: digabung, ikut pilihan, hormat masa dan akses', async () => {
   await db.q('UPDATE users SET mailed_at=NULL WHERE id=$1', [wid]); await db.q('DELETE FROM project_members WHERE project_id=$1 AND user_id=$2', [p.id, wid]); assert.equal((await run(t)).length, 0) // akses sudah dibuang
 })
 test('WhatsApp: sambung, sahkan nombor, gabung, waktu senyap, ralat penyedia', async () => {
-  const w = await joinOrg('wa@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'WAP'), t = noon(), web = 'https://kerja.test'
+  const w = await joinOrg('wa@x.test'); await w('PATCH', '/me', { lang: 'ms' }); const wid = (await w('GET', '/me')).id, p = await mk('umum', 'WAP'), t = noon(), web = 'https://kerja.test'
   const age = (m: number, at: Date) => db.q('UPDATE notifications SET created_at=$1::timestamptz-make_interval(mins=>$2) WHERE user_id=$3 AND wa_at IS NULL', [at.toISOString(), m, wid]), free = () => db.q('UPDATE users SET wa_at=NULL WHERE id=$1', [wid]), give = (title: string) => admin('POST', `/projects/${p.id}/items`, { title, assignee_id: wid })
   const run = async (at = t) => { waLog.length = 0; await wa.tick(at); return waLog.filter(x => x.body?.number === '60123456789' || x.body?.to === '60123456789') }, ok = (extra = {}) => (u: string) => Response.json(u.includes('check_instance') ? { status: 'success', official_api: false, ...extra } : { status: 'success', message_id: 'x1' })
   await w('GET', '/wa', undefined, 403); await w('PUT', '/wa', { kind: 'wabot', ident: 'ABCD1', token: 'rahsia-wabot' }, 403); await w('POST', '/me/phone', { phone: '012-345 6789' }, 400) // belum disambung
@@ -243,7 +243,7 @@ test('WhatsApp: sambung, sahkan nombor, gabung, waktu senyap, ralat penyedia', a
   await w('DELETE', '/me/phone'); await give('Tujuh'); await age(5, t); await free(); assert.equal((await run()).length, 0); await admin('DELETE', '/wa'); assert.equal((await admin('GET', '/wa')).conf, null)
 })
 test('Telegram: bot syarikat, tekan Start, gabung, sekat', async () => {
-  const w = await joinOrg('tg@x.test'), wid = (await w('GET', '/me')).id, p = await mk('umum', 'TGP'), t = noon(), T1 = '123456:' + 'a'.repeat(35), T2 = '777777:' + 'b'.repeat(35)
+  const w = await joinOrg('tg@x.test'); await w('PATCH', '/me', { lang: 'ms' }); const wid = (await w('GET', '/me')).id, p = await mk('umum', 'TGP'), t = noon(), T1 = '123456:' + 'a'.repeat(35), T2 = '777777:' + 'b'.repeat(35)
   let hook = '', updates: any[] = [], mode = 'ok'; const err = (n: number, d: string) => Response.json({ ok: false, error_code: n, description: d }, { status: n })
   tgSay = (m, b) => m === 'getMe' ? Response.json({ ok: true, result: { id: mode === 'dua' ? 777777 : 123456, username: 'contoh_bot' } }) : m === 'getWebhookInfo' ? Response.json({ ok: true, result: { url: hook } }) : m === 'getUpdates' ? Response.json({ ok: true, result: updates.filter(x => x.update_id >= b.offset) }) : mode === 'sekat' ? err(403, 'Forbidden: bot was blocked by the user') : mode === 'token' ? err(401, 'Unauthorized') : Response.json({ ok: true, result: { message_id: 1 } })
   const start = (id: number, token: string, type = 'private') => updates.push({ update_id: id, message: { text: '/start ' + token, chat: { id: 55, type }, from: { first_name: 'Wan', last_name: 'T' } } }), give = (title: string) => admin('POST', `/projects/${p.id}/items`, { title, assignee_id: wid }), rest = () => db.q("UPDATE tg_config SET poll_at=NULL")
@@ -660,7 +660,7 @@ test('push: isi dikunci sama seperti contoh dalam RFC 8291', () => {
   assert.equal(seal('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', B('DGv6ra1nlYgDCS1FRnbzlw'), e).toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
 })
 test('push: hidupkan, gabung, senyap, matikan dan log keluar', async () => {
-  const [u, uid] = await newbie('push1@x.test'), a = gadget('a'), p = await admin('POST', '/projects', { name: 'PU', key: 'PU', template: 'it', visibility: 'org' }), day = new Date(); day.setUTCHours(4, 0, 0, 0)
+  const [u, uid] = await newbie('push1@x.test'); await u('PATCH', '/me', { lang: 'ms' }); const a = gadget('a'), p = await admin('POST', '/projects', { name: 'PU', key: 'PU', template: 'it', visibility: 'org' }), day = new Date(); day.setUTCHours(4, 0, 0, 0)
   await db.q('UPDATE notifications SET push_at=now()')
   const run = async (wait = 30) => { pushLog.length = 0; await db.q(`UPDATE users SET push_at=NULL`); await db.q(`UPDATE push_subs SET created_at=now()-interval '1 day'`); await db.q(`UPDATE notifications SET created_at=$1::timestamptz-make_interval(secs=>$2) WHERE push_at IS NULL AND user_id=$3`, [day.toISOString(), wait, uid]); await db.q(`UPDATE push_subs SET created_at=$1::timestamptz-interval '1 day'`, [day.toISOString()]); await push.tick(day); return pushLog.map(x => x) }
   await u('POST', '/push', { ...a.sub, endpoint: 'http://push.test/a' }, 400); await u('POST', '/push', { ...a.sub, keys: { ...a.sub.keys, auth: 'eA' } }, 400); await u('POST', '/push/test', undefined, 404)

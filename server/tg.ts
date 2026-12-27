@@ -8,7 +8,7 @@ import { ask, lock, noticeRows, unlock, WaError, type Fetch } from './wa.ts'
 import { translate, type Lang } from '../shared/i18n.ts'
 import { tgText } from '../shared/wa.ts'
 
-const API = 'https://api.telegram.org/bot', WAIT = 3, GAP = 15, sha = (s: string) => createHash('sha256').update(s).digest('hex'), L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
+const API = 'https://api.telegram.org/bot', WAIT = 3, GAP = 15, sha = (s: string) => createHash('sha256').update(s).digest('hex'), L = (l?: string | null): Lang => l === 'ms' ? 'ms' : 'en'
 type Conf = { org_id: number; token: string; bot_id: string; username: string; upd: string; error: string | null }
 
 export function createTg(db: DB, { url: base = process.env.APP_URL ?? '', call = fetch as Fetch } = {}) {
@@ -46,7 +46,7 @@ export function createTg(db: DB, { url: base = process.env.APP_URL ?? '', call =
           if (done) { const l = L(done.lang); await say(token, String(m.chat.id), tgText((x, ...a) => translate(l, x, ...a), done.org_name, [{ text: translate(l, 'Akaun {0} sudah disambung. Alert kerja akan sampai di sini.', done.name), href: `${url}/akaun` }], url)).catch(() => {}) }
         }
         await db.q('UPDATE tg_config SET upd=greatest(upd,$2::bigint) WHERE org_id=$1', [c.org_id, Math.max(...got.map((x: any) => Number(x?.update_id) || 0)) + 1])
-      } catch (e: any) { if (e instanceof WaError && e.how === 'off') await broken(c.org_id, e.message); else if (!(e instanceof WaError)) console.error('Telegram gagal dibaca:', e?.message) }
+      } catch (e: any) { if (e instanceof WaError && e.how === 'off') await broken(c.org_id, e.message); else if (!(e instanceof WaError)) console.error('Telegram could not be read:', e?.message) }
     }))
   }
   async function collect(now: Date) {
@@ -68,7 +68,7 @@ export function createTg(db: DB, { url: base = process.env.APP_URL ?? '', call =
         const c = await conf(org_id); if (!c || c.error) return
         const [m] = await db.q(`UPDATE tg_outbox SET attempts=attempts+1,next_at=now()+make_interval(mins=>(2^attempts)::int) WHERE id=(SELECT b.id FROM tg_outbox b JOIN tg_chats h ON h.org_id=b.org_id AND h.user_id=b.user_id AND h.chat_id=b.chat_id WHERE b.org_id=$1 AND b.next_at<=now() AND b.attempts<5 ORDER BY b.id LIMIT 1 FOR UPDATE OF b SKIP LOCKED) RETURNING *`, [org_id]); if (!m) return
         try { await say(unlock(c.token), m.chat_id, m.text); await db.q('UPDATE tg_config SET sent_at=now() WHERE org_id=$1', [org_id]) } catch (e: any) {
-          const w = e instanceof WaError ? e : new WaError('maybe', 'Ralat dalaman'); console.error(`Telegram #${m.id} (syarikat ${org_id}): ${w.message}`)
+          const w = e instanceof WaError ? e : new WaError('maybe', 'Ralat dalaman'); console.error(`Telegram #${m.id} (company ${org_id}): ${w.message}`)
           if (w.how === 'off') { await broken(org_id, w.message); return }
           if (w.how === 'later') return
           if (w.how === 'gone') await db.q('DELETE FROM tg_chats WHERE org_id=$1 AND user_id=$2 AND chat_id=$3', [org_id, m.user_id, m.chat_id])

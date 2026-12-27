@@ -46,7 +46,7 @@ export function createScan(db: DB, files: Store, { addr = process.env.CLAMAV ?? 
           let virus: string | null = null
           try { virus = await check(f.key) } catch (e: any) {
             if (e instanceof Down) { console.error('ClamAV:', e.message); lost ||= now; if (now - lost > 10 * 60_000) for (const o of await owners(db)) if (o.org_id) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) VALUES($1,$2,'security','ClamAV tidak menjawab. Fail baru menunggu untuk disemak','/pemilik/pelan',$3) ON CONFLICT(dedupe) DO NOTHING`, [o.org_id, o.id, `clam:${o.id}:${new Date(now).toISOString().slice(0, 10)}`]); return }
-            if (e?.code !== 'ENOENT') { console.error(`Semakan fail ${f.id} gagal: ${e?.message}`); await db.q('UPDATE files SET scanned_at=now() WHERE id=$1', [f.id]); continue }
+            if (e?.code !== 'ENOENT') { console.error(`Scan of file ${f.id} failed: ${e?.message}`); await db.q('UPDATE files SET scanned_at=now() WHERE id=$1', [f.id]); continue }
           }
           lost = 0
           await db.tx(async t => {

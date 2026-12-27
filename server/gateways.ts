@@ -28,7 +28,7 @@ async function ask(x: Ctx, name: string, url: string, init: RequestInit) {
   const j = json(await r.text().catch(() => ''))
   if (r.status === 401 || r.status === 403) throw new WaError('off', 'Kunci penyedia bayaran ini tidak diterima. Semak semula kunci dan mod ujian.')
   if (r.status === 404) throw new WaError('gone', 'Penyedia bayaran tidak menjumpai rekod ini')
-  if (!r.ok || !j) { console.error(`${name} menjawab ${r.status}`); throw new WaError(r.status >= 500 || r.status === 429 ? 'later' : 'no', r.status >= 500 || r.status === 429 ? 'Penyedia bayaran tidak dapat dihubungi sekarang. Cuba sekali lagi.' : 'Penyedia bayaran menolak permintaan ini') }
+  if (!r.ok || !j) { console.error(`${name} answered ${r.status}`); throw new WaError(r.status >= 500 || r.status === 429 ? 'later' : 'no', r.status >= 500 || r.status === 429 ? 'Penyedia bayaran tidak dapat dihubungi sekarang. Cuba sekali lagi.' : 'Penyedia bayaran menolak permintaan ini') }
   return j
 }
 const hook = (x: Ctx, k: Kind) => `${x.base}/api/pay/${k}`, back = (x: Ctx, k: Kind, b: Bill) => `${x.base}/api/pay/${k}/back?b=${b.ref}`

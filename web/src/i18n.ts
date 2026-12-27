@@ -1,6 +1,7 @@
 import { serverText, template, translate, type Lang } from '../../shared/i18n.ts'
 const saved = localStorage.getItem('lang')
-export const lang: Lang = saved === 'en' || saved === 'ms' ? saved : /^(ms|id)/i.test(navigator.language) ? 'ms' : 'en'
+// Inggeris ialah bahasa asal. BM dipilih sendiri, dan ikut akaun selepas log masuk.
+export const lang: Lang = saved === 'ms' ? 'ms' : 'en'
 document.documentElement.lang = lang
 export const T = (key: string, ...a: unknown[]) => translate(lang, key, ...a)
 export const TS = (s: string) => serverText(lang, s)

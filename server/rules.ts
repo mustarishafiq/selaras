@@ -28,7 +28,7 @@ async function one(db: DB, u: User, p: any, iid: number, r: any, more: More) {
     // Satu tindakan yang gagal tidak membatalkan perubahan orang itu, atau tindakan lain.
     await db.q('SAVEPOINT auto')
     try { await act(db, u, p, await get(), r, a, more) } catch (e: any) {
-      await db.q('ROLLBACK TO SAVEPOINT auto'); if (!e?.status) console.error('Automation gagal:', e); bad.push(e?.status ? e.message : 'Ralat server')
+      await db.q('ROLLBACK TO SAVEPOINT auto'); if (!e?.status) console.error('Automation failed:', e); bad.push(e?.status ? e.message : 'Ralat server')
     }
     await db.q('RELEASE SAVEPOINT auto')
   }
@@ -93,7 +93,7 @@ export async function runTimed(db: DB, now = new Date()) {
       await one(t, { ...u, chain: { ran: new Set(), made: 0 } }, p, x.iid, r, { key: x.due, quiet, note: r.event === 'late' ? `Lewat ${r.days} hari` : r.days ? `Perlu siap dalam ${r.days} hari` : 'Perlu siap hari ini' })
       for (const [w, l] of quiet) for (const j of l) await notify(t, { ...u, id: 0 }, [w], j.id, 'assigned', j.text)
     })
-  } catch (e) { console.error('Automation gagal:', e) }
+  } catch (e) { console.error('Automation failed:', e) }
   await db.q(`DELETE FROM rule_runs WHERE at<now()-interval '180 days'`)
 }
 

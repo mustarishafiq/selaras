@@ -249,7 +249,7 @@ const quiet = (t: DB) => t.q(`SELECT set_config('selaras.quiet','1',true)`)
 const core = { project, item, people, createItem, updateItem, changeStatus, pushLinked, addComment, dropItem }
 export type Core = typeof core
 export async function createProject(db: DB, u: User, b: { name: string; key: string; template: string; about?: string; visibility?: 'org' | 'private'; lead_id?: number | null; lang?: Lang }) {
-  const L = b.lang ?? 'ms'
+  const L = b.lang ?? 'en'
   const t = TEMPLATES.find(t => t.id === b.template) ?? fail(400, 'Template tidak sah')
   if ((await db.q('SELECT 1 FROM projects WHERE org_id=$1 AND key=$2', [u.org_id, b.key])).length) fail(409, `Kod ${b.key} sudah digunakan`)
   const [p] = await db.q(`INSERT INTO projects(org_id,key,name,about,color,item_name,types,modules,default_view,visibility,intake,alerts,lead_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
@@ -360,7 +360,7 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
     const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,m.guest,s.strong,o.need_two AND NOT m.guest AND NOT s.strong gate,o.id org_id,o.name org_name,CASE WHEN o.held_at IS NOT NULL THEN o.held_why END held,o.seen_at IS NULL OR o.seen_at<now()-interval '1 hour' quiet,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     if (u.aging) { await db.q(`UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1`, [sha(t!)]); keep(c, t!) }
-    delete u.aging; if (u.held !== null && !heldPath(c.req.method, c.req.path)) fail(403, HELD); if (u.quiet && u.held === null) await db.q('UPDATE orgs SET seen_at=now() WHERE id=$1', [u.org_id]); delete u.quiet; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); if (u.guest && !guestPath(c.req.method, c.req.path)) fail(403, GUEST); if (u.gate && !setupPath(c.req.path)) fail(403, NEED); c.set('user', u); const note = await watch(db, u, c); await next(); if (note && c.res.status < 300) await note().catch(e => console.error('Log audit gagal:', e))
+    delete u.aging; if (u.held !== null && !heldPath(c.req.method, c.req.path)) fail(403, HELD); if (u.quiet && u.held === null) await db.q('UPDATE orgs SET seen_at=now() WHERE id=$1', [u.org_id]); delete u.quiet; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); if (u.guest && !guestPath(c.req.method, c.req.path)) fail(403, GUEST); if (u.gate && !setupPath(c.req.path)) fail(403, NEED); c.set('user', u); const note = await watch(db, u, c); await next(); if (note && c.res.status < 300) await note().catch(e => console.error('Audit log failed:', e))
   })
   const { fresh, recent, enrol } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
@@ -699,8 +699,8 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
       let state: string | null = null
       if (scan.on) try {
         const virus = await scan.check(f.key); state = 'ok'
-        if (virus) { console.error(`Virus ditolak: ${virus}`); await db.q(`INSERT INTO notifications(org_id,user_id,item_id,kind,text,dedupe) SELECT org_id,user_id,$2,'security',$3,'virus-up:'||$4::text||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' AND user_id<>$5 ON CONFLICT(dedupe) DO NOTHING`, [u.org_id, iid, `${u.name} cuba muat naik fail bervirus: ${nm}`, `${u.id}:${today()}:${nm}`, u.id]); fail(400, VIRUS(nm)) }
-      } catch (e) { if (state) throw e; if (!(e instanceof Down)) console.error('Semakan fail gagal:', e); state = 'wait' }
+        if (virus) { console.error(`Virus rejected: ${virus}`); await db.q(`INSERT INTO notifications(org_id,user_id,item_id,kind,text,dedupe) SELECT org_id,user_id,$2,'security',$3,'virus-up:'||$4::text||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' AND user_id<>$5 ON CONFLICT(dedupe) DO NOTHING`, [u.org_id, iid, `${u.name} cuba muat naik fail bervirus: ${nm}`, `${u.id}:${today()}:${nm}`, u.id]); fail(400, VIRUS(nm)) }
+      } catch (e) { if (state) throw e; if (!(e instanceof Down)) console.error('File scan failed:', e); state = 'wait' }
       return await db.tx(async t => {
         await t.q('SELECT 1 FROM orgs WHERE id=$1 FOR UPDATE', [u.org_id]); await room(t, f.size)
         const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key,scan,scanned_at,doc_id,shared) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text=\'ok\' THEN now() END,$8,$9) RETURNING id,name,mime,size,scan', [iid, u.id, nm, mimeOf(nm), f.size, f.key, state, doc, !!u.guest])
@@ -713,7 +713,7 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   app.get('/api/files/:id', async c => {
     const f = await fileRow(c.get('user'), num(c)), inline = f.mime !== 'application/octet-stream' && !c.req.query('download')
     if (f.scan === 'bad') fail(403, 'Fail ini mengandungi virus dan tidak boleh dibuka'); if (f.scan === 'wait' && scan.on) fail(409, 'Fail ini sedang disemak untuk virus. Cuba semula sebentar lagi.')
-    const s = await files.open(f.key).catch(() => { console.error(`Fail ${f.id} tiada pada disk`); return fail(404, 'Fail tidak dijumpai') })
+    const s = await files.open(f.key).catch(() => { console.error(`File ${f.id} is missing on disk`); return fail(404, 'Fail tidak dijumpai') })
     return c.body(s, 200, { 'content-type': f.mime, 'content-length': String(f.size), 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, x => '%' + x.charCodeAt(0).toString(16))}` })
   })
   app.get('/api/platform/scan', async c => await isOwner(db, c.get('user')) ? c.json(await scan.status()) : fail(403, 'Halaman ini untuk pemilik platform sahaja'))

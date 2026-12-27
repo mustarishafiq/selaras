@@ -43,7 +43,7 @@ export async function badge(n: number) {
   try { await (n ? nav.setAppBadge?.(n) : nav.clearAppBadge?.()); if (!n && can) for (const x of await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []) x.close() } catch {}
 }
 export function start() {
-  if (lang === 'en') document.querySelector('link[rel=manifest]')?.setAttribute('href', '/en.webmanifest')
+  if (lang === 'ms') document.querySelector('link[rel=manifest]')?.setAttribute('href', '/ms.webmanifest')
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; ping() }); addEventListener('appinstalled', () => { ask = null; ping() })
   addEventListener('online', () => { online = true; ping(); qc.invalidateQueries() }); addEventListener('offline', () => { online = false; ping() })
   // Tab lama selepas versi baru dipasang: fail lamanya sudah tiada, jadi muat semula sekali.

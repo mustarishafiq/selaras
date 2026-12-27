@@ -79,4 +79,4 @@ export function FieldInput({ f, value, onChange, disabled }: { f: any; value: an
 }
 export const Row = ({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) => <label className="row"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
 
-export const LangPick = ({ save }: { save?: boolean }) => <div className="lang" role="group" aria-label={T('Bahasa')}>{(['ms', 'en'] as const).map(l => <button key={l} type="button" aria-pressed={lang === l} lang={l} onClick={async () => { if (l === lang) return; if (save) await act('PATCH', '/me', { lang: l }); setLang(l) }}>{l === 'ms' ? 'BM' : 'EN'}<span className="sr">{l === 'ms' ? 'Bahasa Melayu' : 'English'}</span></button>)}</div>
+export const LangPick = ({ save }: { save?: boolean }) => <div className="lang" role="group" aria-label={T('Bahasa')}>{(['en', 'ms'] as const).map(l => <button key={l} type="button" aria-pressed={lang === l} lang={l} onClick={async () => { if (l === lang) return; if (save) await act('PATCH', '/me', { lang: l }); setLang(l) }}>{l === 'ms' ? 'BM' : 'EN'}<span className="sr">{l === 'ms' ? 'Bahasa Melayu' : 'English'}</span></button>)}</div>

@@ -14,7 +14,7 @@ export type Msg = { name: string; org: string; what: string; href: string; body:
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 const GRAPH = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || 'v26.0'}/`, WABOT = 'https://app.wabot.io/api/', SPARE = 'https://app.wabot.my/api/', GAP = 15, WAIT = 3
 const sha = (s: string) => createHash('sha256').update(s).digest('hex'), low = (x: unknown) => typeof x === 'string' ? x.toLowerCase().trim() : '', obj = (x: any): any => x && typeof x === 'object' && !Array.isArray(x) ? x : {}
-const L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
+const L = (l?: string | null): Lang => l === 'ms' ? 'ms' : 'en'
 
 // Token penyedia dikunci dengan SECRET_KEY kalau ia ditetapkan.
 const key = () => process.env.SECRET_KEY ? createHash('sha256').update(process.env.SECRET_KEY).digest() : null
@@ -62,7 +62,7 @@ export async function check(call: Fetch, kind: Kind, ident: string, token: strin
   return { mode: on ? 'template' : 'text', name: null }
 }
 async function send(call: Fetch, c: Conf, to: string, lang: Lang, m: Msg) {
-  const token = unlock(c.token), l = c.langs.includes(lang) ? lang : c.langs[0] ?? 'ms', vars = [m.name, m.org, m.what, m.href].map(onePiece)
+  const token = unlock(c.token), l = c.langs.includes(lang) ? lang : c.langs[0] ?? 'en', vars = [m.name, m.org, m.what, m.href].map(onePiece)
   if (c.kind === 'meta') {
     const r = await ask(call, `${GRAPH}${encodeURIComponent(c.ident)}/messages`, post({ messaging_product: 'whatsapp', to, type: 'template', template: { name: c.template, language: { code: l }, components: [{ type: 'body', parameters: vars.map(text => ({ type: 'text', text })) }] } }, { authorization: `Bearer ${token}` }))
     if (r.status !== 200 || !r.body?.messages?.[0]?.id) metaError(r.status, r.body); return
@@ -107,7 +107,7 @@ export function createWa(db: DB, { url: base = process.env.APP_URL ?? '', call =
         const c = await conf(org_id); if (!c || c.error) return
         const [m] = await db.q(`UPDATE wa_outbox SET attempts=attempts+1,next_at=now()+make_interval(mins=>(2^attempts)::int) WHERE id=(SELECT b.id FROM wa_outbox b JOIN users u ON u.id=b.user_id AND u.phone=b.phone WHERE b.org_id=$1 AND b.next_at<=now() AND b.attempts<5 ORDER BY b.id LIMIT 1 FOR UPDATE OF b SKIP LOCKED) RETURNING *`, [org_id]); if (!m) return
         try { await send(call, c, m.phone, m.lang, m.msg); await db.q('UPDATE wa_config SET sent_at=now() WHERE org_id=$1', [org_id]) } catch (e: any) {
-          const w = e instanceof WaError ? e : new WaError('maybe', 'Ralat dalaman'); console.error(`WhatsApp #${m.id} (syarikat ${org_id}): ${w.message}`)
+          const w = e instanceof WaError ? e : new WaError('maybe', 'Ralat dalaman'); console.error(`WhatsApp #${m.id} (company ${org_id}): ${w.message}`)
           if (w.how === 'off') { await broken(org_id, w.message); return } // mesej kekal dalam barisan sehingga dibaiki
           if (w.how === 'later') return
         }

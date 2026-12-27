@@ -59,7 +59,7 @@ const when = (d: any) => new Date(d).toLocaleString('sv-SE', { timeZone: 'Asia/K
 const CSS = 'body{font:17px/1.6 system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1.2rem;color:#12213a}h1{line-height:1.2}table{border-collapse:collapse;width:100%}td,th{border:1px solid #c9d3e0;padding:.4rem .6rem;text-align:left;vertical-align:top}img{max-width:100%;height:auto}pre{background:#eef2f7;padding:1rem;overflow:auto;border-radius:8px}blockquote{margin:1rem 0;padding:.2rem 1.2rem;background:#eef2f7;border-radius:8px}.task{list-style:none;padding-left:0}.task li{display:flex;gap:.5rem}.task p{margin:.2rem 0}.by{color:#54637a}'
 
 async function* entries(db: DB, files: Store, u: User, withFiles: boolean): AsyncGenerator<Entry> {
-  const L = (u.lang ?? 'ms') as Lang, tr = (k: string, ...a: unknown[]) => translate(L, k, ...a), st = (s: string) => serverText(L, s), book = (sheets: { name: string; rows: Out[][] }[]): Uint8Array => writeXlsx(sheets), lost: string[] = []
+  const L = (u.lang ?? 'en') as Lang, tr = (k: string, ...a: unknown[]) => translate(L, k, ...a), st = (s: string) => serverText(L, s), book = (sheets: { name: string; rows: Out[][] }[]): Uint8Array => writeXlsx(sheets), lost: string[] = []
   const one = (seen: Set<string>, name: string, ext = '') => { let n = name + ext, k = 2; while (seen.has(n.toLowerCase())) n = `${name} (${k++})${ext}`; seen.add(n.toLowerCase()); return n }
   const roles: Record<string, string> = { admin: 'Admin', member: 'Staff', viewer: tr('Lihat sahaja') }
   yield { name: tr('Baca saya') + '.txt', data: [tr('Backup {0} dari Selaras', u.org_name), tr('Diambil pada {0} oleh {1}', when(new Date()), u.name), '', tr('Project: satu folder untuk setiap project, dengan kerja dalam Excel, dokumen dan lampiran.'), tr('Syarikat.xlsx: ahli, cuti dan log audit.'), tr('data: semua data dalam JSON, untuk dipindahkan ke sistem lain.'), '', tr('Password, kunci API dan token sambungan tidak disertakan.'), withFiles ? '' : tr('Lampiran tidak disertakan. Senarainya ada dalam data/files.json.')].join('\r\n') }
@@ -118,7 +118,7 @@ export function backupRoutes(app: Hono<any>, { db, fail, body, admin, limit, fil
   app.get('/api/org/backup/:key', async c => {
     const u = admin(c), [t] = await db.q(`DELETE FROM tickets WHERE hash=$1 AND kind='backup' AND expires_at>now() AND (data->>'user')::int=$2 AND (data->>'org')::int=$3 RETURNING data`, [sha(c.req.param('key')), u.id, u.org_id]); if (!t) fail(404, 'Link muat turun ini sudah digunakan. Tekan butang sekali lagi.')
     const it = zipStream(entries(db, files, u, t.data.files)), name = `Selaras ${safe(u.org_name, 60)} ${when(new Date()).slice(0, 10)}.zip`
-    const s = new ReadableStream<Uint8Array>({ async pull(k) { try { const { done, value } = await it.next(); done ? k.close() : k.enqueue(value) } catch (e) { console.error('Backup gagal:', e); k.error(e) } }, async cancel() { await it.return(undefined) } })
+    const s = new ReadableStream<Uint8Array>({ async pull(k) { try { const { done, value } = await it.next(); done ? k.close() : k.enqueue(value) } catch (e) { console.error('Backup failed:', e); k.error(e) } }, async cancel() { await it.return(undefined) } })
     return c.body(s, 200, { 'content-type': 'application/zip', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, x => '%' + x.charCodeAt(0).toString(16))}` })
   })
 }

@@ -10,7 +10,7 @@ import { noticeRows } from './wa.ts'
 import { post, type Post } from './webhooks.ts'
 import { translate, type Lang } from '../shared/i18n.ts'
 
-const b64 = (b: Uint8Array | string) => Buffer.from(b).toString('base64url'), un = (s: string) => Buffer.from(s, 'base64url'), cut = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + '…' : s, L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
+const b64 = (b: Uint8Array | string) => Buffer.from(b).toString('base64url'), un = (s: string) => Buffer.from(s, 'base64url'), cut = (s: string, n: number) => s.length > n ? s.slice(0, n - 1) + '…' : s, L = (l?: string | null): Lang => l === 'ms' ? 'ms' : 'en'
 const WAIT = 15, GAP = 60 // saat: lebih cepat daripada email, tetapi perubahan bertalu-talu tetap digabung
 
 export function seal(text: string, p256dh: string, auth: string, salt = randomBytes(16), mine: ECDH = (() => { const e = createECDH('prime256v1'); e.generateKeys(); return e })()) {
@@ -41,7 +41,7 @@ export function createPush(db: DB, { url: base = process.env.APP_URL ?? '', call
     try {
       const r = await call(s.endpoint, { 'content-type': 'application/octet-stream', 'content-encoding': 'aes128gcm', ttl: '43200', urgency: urgent ? 'high' : 'normal', authorization: await pass(new URL(s.endpoint).origin) }, seal(body, s.p256dh, s.auth))
       if (r.status >= 200 && r.status < 300) { await db.q('UPDATE push_subs SET sent_at=now() WHERE id=$1', [s.id]); return 'ok' }
-      if ([401, 403, 404, 410].includes(r.status)) { console.error(`Push #${s.id} ditamatkan: ${r.status}`); await db.q('DELETE FROM push_subs WHERE id=$1', [s.id]); return 'gone' }
+      if ([401, 403, 404, 410].includes(r.status)) { console.error(`Push #${s.id} ended: ${r.status}`); await db.q('DELETE FROM push_subs WHERE id=$1', [s.id]); return 'gone' }
       return r.status === 429 || r.status >= 500 ? 'later' : 'no'
     } catch (e: any) { console.error(`Push #${s.id}: ${e?.message}`); return 'later' }
   }

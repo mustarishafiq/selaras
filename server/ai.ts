@@ -109,7 +109,7 @@ export function createAi(db: DB, o: { key?: string; model?: string; limit?: numb
       for (let n = 0; !d; n++) try { d = tidy(await call(k, c.model, content, seen, paid), people, now) } catch (e) { if (n || !(e instanceof SyntaxError || e instanceof z.ZodError || (e instanceof AiError && e.kind === 'odd' && /sekali lagi/.test(e.message)))) throw e; live.set(id, []) }
       await db.q(`UPDATE ai_runs SET state='done',result=$2 WHERE id=$1`, [id, JSON.stringify({ ...d, text })]); if (c.own) await db.q('UPDATE ai_config SET error=NULL WHERE org_id=$1 AND error IS NOT NULL', [org])
     } catch (e) {
-      const x = wrong(e); if (x.kind === 'odd') console.error('Pembantu AI:', e instanceof Error ? `${e.name} ${e.message.slice(0, 300)}` : e)
+      const x = wrong(e); if (x.kind === 'odd') console.error('AI assistant:', e instanceof Error ? `${e.name} ${e.message.slice(0, 300)}` : e)
       await db.q(`UPDATE ai_runs SET state='failed',error=$2 WHERE id=$1`, [id, x.message]); if (c.own && ['key', 'money'].includes(x.kind)) await db.q('UPDATE ai_config SET error=$2 WHERE org_id=$1', [org, x.message])
     } finally { live.delete(id) }
   }
@@ -118,7 +118,7 @@ export function createAi(db: DB, o: { key?: string; model?: string; limit?: numb
     ready: async (org: number) => (await conf(org)).on,
     // Panggilan kecil yang sebenar, supaya kunci yang sah tetapi tiada kredit juga ditemui semasa disimpan.
     async check(k: string, m: Model) { const { router, sdk } = client(k); try { await sdk.messages.create({ model: router ? MODELS[m].router : MODELS[m].id, max_tokens: 16, messages: [{ role: 'user', content: 'Hi' }] }, { timeout: 30_000 }) } catch (e) { throw wrong(e) } },
-    start(...a: Parameters<typeof work>) { live.set(a[0], []); const j = work(...a).catch(e => console.error('Pembantu AI gagal:', e)).finally(() => jobs.delete(j)); jobs.add(j) },
+    start(...a: Parameters<typeof work>) { live.set(a[0], []); const j = work(...a).catch(e => console.error('AI assistant failed:', e)).finally(() => jobs.delete(j)); jobs.add(j) },
     idle: () => Promise.all(jobs),
   }
 }

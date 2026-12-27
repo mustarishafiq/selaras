@@ -82,7 +82,7 @@ export function createBilling(db: DB, { url = process.env.APP_URL ?? '', call = 
   const bill = async (b: any) => { const [u] = await db.q('SELECT name,email,phone FROM users WHERE id=$1', [b.user_id]); return { ...b, name: b.payer, email: u?.email ?? '', phone: u?.phone ?? '' } }
   const take = async (b: any, s: Said) => {
     if (s.paid && s.amount !== null) return settle(db, b.id, s.id ?? null, null, s.amount)
-    if (s.paid) console.error(`Bil ${b.ref} dibayar tetapi jumlahnya tidak dapat dibaca`)
+    if (s.paid) console.error(`Bill ${b.ref} is paid but its amount could not be read`)
     if (s.failed) await db.q(`UPDATE bills SET failed_at=now() WHERE id=$1 AND state='open'`, [b.id]); return false
   }
   // Callback: hanya data yang ditandatangani dipercayai, dan bil dicari daripada data itu, bukan daripada alamat.

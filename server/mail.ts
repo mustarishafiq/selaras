@@ -57,7 +57,7 @@ export function createMail(db: DB, send: Sender | null, base = '', call: Dial = 
   const own = async (org: number) => (await db.q('SELECT * FROM mail_config WHERE org_id=$1 AND error IS NULL', [org]))[0] as Smtp | undefined
   const open = async (c: Smtp) => call({ ...c, secret: unlock(c.secret) })
   const broken = async (org: number, why: string) => { if ((await db.q('UPDATE mail_config SET error=$2 WHERE org_id=$1 AND error IS NULL RETURNING 1', [org, why])).length) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link) SELECT org_id,user_id,'mail','Alert email terhenti: '||$2::text,'/syarikat/email' FROM memberships WHERE org_id=$1 AND role='admin'`, [org, why]) }
-  const L = (l?: string | null): Lang => l === 'en' ? 'en' : 'ms'
+  const L = (l?: string | null): Lang => l === 'ms' ? 'ms' : 'en'
 
   // Gabungkan alert setiap orang menjadi satu email. Yang sudah dibaca dalam sistem tidak dihantar.
   async function collect(now: Date) {
@@ -87,7 +87,7 @@ export function createMail(db: DB, send: Sender | null, base = '', call: Dial = 
       if (!m) return
       const c = m.org_id ? await own(m.org_id) : undefined, x = { to: m.recipient, subject: m.subject, text: m.body, html: m.html }
       try { if (c) { await (await open(c)).send(x); await db.q('UPDATE mail_config SET sent_at=now() WHERE org_id=$1', [m.org_id]) } else await send!(x) } catch (e: any) {
-        console.error(`Email #${m.id} gagal (cubaan ${m.attempts}): ${e.code ?? e.message}`)
+        console.error(`Email #${m.id} failed (attempt ${m.attempts}): ${e.code ?? e.message}`)
         // Email syarikat rosak: beritahu admin, dan cuba semula melalui email server kalau ada.
         if (c) { const w = mailError(e); if (w.how === 'off') { await broken(m.org_id, w.message); await db.q('UPDATE outbox SET next_at=now(),attempts=0 WHERE id=$1', [m.id]) } }
         continue
@@ -149,7 +149,7 @@ export function mailRoutes(app: Hono<any>, { db, mail, fail, body, limit }: Kit)
   app.delete('/api/mail', async c => { await db.q('DELETE FROM mail_config WHERE org_id=$1', [admin(c).org_id]); return c.json({ ok: true }) })
   app.post('/api/mail/test', async c => {
     const u = admin(c); limit('mailtest:' + u.id, 5); const x = await mail?.own(u.org_id); if (!x && !mail?.on) fail(400, 'Email belum disediakan')
-    try { await mail!.test(u.email, u.lang ?? null, x ? (await mail!.open(x)).send : undefined); if (x) await db.q('UPDATE mail_config SET sent_at=now() WHERE org_id=$1', [u.org_id]) } catch (e: any) { console.error('Email ujian gagal:', e.code ?? e.message); if (!x) fail(400, 'Email tak dapat dihantar. Semak SMTP_URL dan log server.'); const w = mailError(e); if (w.how === 'off') await mail!.broken(u.org_id, w.message); fail(400, w.message) }
+    try { await mail!.test(u.email, u.lang ?? null, x ? (await mail!.open(x)).send : undefined); if (x) await db.q('UPDATE mail_config SET sent_at=now() WHERE org_id=$1', [u.org_id]) } catch (e: any) { console.error('Test email failed:', e.code ?? e.message); if (!x) fail(400, 'Email tak dapat dihantar. Semak SMTP_URL dan log server.'); const w = mailError(e); if (w.how === 'off') await mail!.broken(u.org_id, w.message); fail(400, w.message) }
     return c.json({ ok: true })
   })
 }

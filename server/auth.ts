@@ -114,7 +114,7 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
     const pin = String(randomInt(1e6)).padStart(6, '0'), token = b64(), [u] = await db.q('SELECT lang FROM users WHERE email=$1', [b.email])
     // PIN dicampur dengan token browser, jadi salinan database sahaja tidak cukup untuk meneka PIN.
     await open(c, 'pin', { email: b.email, pin: sha(token + pin) }, 10, token)
-    try { await mail!.pin(b.email, u?.lang ?? b.lang ?? null, pin) } catch (e: any) { console.error('PIN gagal dihantar:', e.code ?? e.message); fail(400, 'Email tak dapat dihantar. Cuba lagi sebentar.') }
+    try { await mail!.pin(b.email, u?.lang ?? b.lang ?? null, pin) } catch (e: any) { console.error('PIN not sent:', e.code ?? e.message); fail(400, 'Email tak dapat dihantar. Cuba lagi sebentar.') }
     return c.json({ ok: true }) // Jawapan sama untuk akaun yang wujud atau tidak.
   })
   app.post('/api/auth/pin/verify', async c => {
@@ -162,7 +162,7 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
       const j: any = await (await login(c, r.u!, r.o!)).json(); if (j.two) return c.redirect('/dua-langkah'); return c.redirect(r.cleared ? '/akaun?ok=bersih' : '/')
     } catch (e: any) {
       const code = e instanceof HTTPException ? /^google_/.test(e.message) ? e.message : e.status === 403 || e.status === 404 || e.status === 409 ? 'jemputan' : 'google_gagal' : 'google_gagal'
-      if (!(e instanceof HTTPException)) console.error('Google gagal:', e.message)
+      if (!(e instanceof HTTPException)) console.error('Google sign-in failed:', e.message)
       return c.redirect((d?.user ? '/akaun' : d?.invite ? '/jemputan/' + d.invite : '/') + '?ralat=' + code)
     }
   })

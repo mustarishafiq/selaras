@@ -9,7 +9,7 @@ const ruleOf = (r: any): Rule => ({ ...r.rule, start: r.start_date })
 export async function runRepeats(db: DB, only?: number, now = new Date()) {
   const d = today(now), list = await db.q(`SELECT r.id FROM repeats r JOIN projects p ON p.id=r.project_id WHERE r.enabled AND has_mod(p.org_id,'repeat') AND NOT p.archived AND r.next_date IS NOT NULL AND r.next_date-r.lead-7<=$1::date AND ($2::int IS NULL OR r.id=$2) ORDER BY r.id`, [d, only ?? null])
   for (const { id } of list) try { await db.tx(t => one(t, id, d)) } catch (e: any) {
-    if (!e?.status) { console.error('Kerja berulang gagal:', e); continue }
+    if (!e?.status) { console.error('Repeating tasks failed:', e); continue }
     await db.tx(async t => {
       const [r] = await t.q('UPDATE repeats SET enabled=false,error=$1 WHERE id=$2 AND enabled RETURNING *', [e.message, id]); if (!r) return
       const [p] = await t.q('SELECT * FROM projects WHERE id=$1', [r.project_id])
@@ -30,7 +30,7 @@ async function one(t: DB, id: number, d: string) {
     const who = await people(t, p), ok = (x: any) => who.some(w => w.id === x && w.role !== 'viewer') ? x : null, due = shifted(rule, at!, cal)
     const [u] = await t.q(`SELECT u.id,u.name,u.email,u.lang,m.role,m.org_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY (u.id=$2) DESC,(u.id=$3) DESC,(m.role='admin') DESC,u.id LIMIT 1`, [p.org_id, r.created_by, p.lead_id]) as User[]
     const [sp] = p.modules.includes('sprint') ? await t.q(`SELECT id FROM sprints WHERE project_id=$1 AND state='active' LIMIT 1`, [p.id]) : []
-    const jobs = new Map<number, any[]>(), iid = await createItem(t, u, p, { title: fillTitle(b.title, due, u.lang ?? 'ms'), description: b.description, type: p.types.includes(b.type) ? b.type : p.types[0], priority: b.priority, labels: b.labels, vals: b.vals, assignee_id: ok(b.assignee_id), sprint_id: sp?.id ?? null }, jobs)
+    const jobs = new Map<number, any[]>(), iid = await createItem(t, u, p, { title: fillTitle(b.title, due, u.lang ?? 'en'), description: b.description, type: p.types.includes(b.type) ? b.type : p.types[0], priority: b.priority, labels: b.labels, vals: b.vals, assignee_id: ok(b.assignee_id), sprint_id: sp?.id ?? null }, jobs)
     // Tarikh jadual menang ke atas automation "tetapkan tarikh siap".
     const [i] = await t.q('UPDATE items SET due_date=$1,start_date=$2,repeat_id=$3 WHERE id=$4 RETURNING num,title,assignee_id', [due, r.length > 1 ? addDays(due, 1 - r.length) : null, r.id, iid])
     await t.q(`UPDATE activity SET user_id=NULL,text='dicipta oleh kerja berulang' WHERE item_id=$1 AND text='cipta kerja ini'`, [iid])
