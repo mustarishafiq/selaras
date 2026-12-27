@@ -6,6 +6,8 @@ import { HTTPException } from 'hono/http-exception'
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server'
 import { z } from 'zod'
 import { seat } from './billing.ts'
+import { audit } from './audit.ts'
+import { wipeTwo } from './two.ts'
 import type { DB } from './db.ts'
 import type { Mailer } from './mail.ts'
 
@@ -18,7 +20,7 @@ export const googleEnv = (e = process.env): Google | undefined => {
 type Kit = {
   db: DB; mail?: Mailer; google?: Google; url?: string
   fail: (s: 400 | 401 | 403 | 404 | 409 | 429, m: string) => never; body: <T extends z.ZodType>(c: Context, s: T) => Promise<z.infer<T>>
-  limit: (k: string, max?: number) => void; login: (c: Context, uid: number, org: number, extra?: object) => Promise<Response>
+  limit: (k: string, max?: number) => void; login: (c: Context, uid: number, org: number, extra?: object, strong?: boolean) => Promise<Response>
   invite: (q: DB, token: string) => Promise<any>; name: z.ZodType<string>; email: z.ZodType<string>
 }
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -31,7 +33,7 @@ const lang = z.enum(['ms', 'en']).optional()
 export async function proven(t: DB, uid: number) {
   if (!(await t.q('UPDATE users SET verified_at=now() WHERE id=$1 AND verified_at IS NULL RETURNING id', [uid])).length) return false
   const old = [await t.q('DELETE FROM passkeys WHERE user_id=$1 RETURNING 1', [uid]), await t.q('DELETE FROM identities WHERE user_id=$1 RETURNING 1', [uid]), await t.q('SELECT 1 FROM users WHERE id=$1 AND password_hash IS NOT NULL', [uid])]
-  await t.q('DELETE FROM sessions WHERE user_id=$1', [uid]); await t.q('DELETE FROM resets WHERE user_id=$1', [uid]); await t.q('UPDATE users SET password_hash=NULL WHERE id=$1', [uid])
+  await t.q('DELETE FROM sessions WHERE user_id=$1', [uid]); await t.q('DELETE FROM resets WHERE user_id=$1', [uid]); await t.q('UPDATE users SET password_hash=NULL WHERE id=$1', [uid]); await wipeTwo(t, uid)
   return old.some(x => x.length > 0)
 }
 export async function settle(t: DB, kit: Pick<Kit, 'invite' | 'fail'>, uid: number, email: string, token?: string | null): Promise<number> {
@@ -45,6 +47,7 @@ export async function settle(t: DB, kit: Pick<Kit, 'invite' | 'fail'>, uid: numb
   if (!i.guest) await seat(t, i.org_id, uid, kit.fail)
   await t.q('INSERT INTO memberships(org_id,user_id,role,guest) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [i.org_id, uid, i.role, i.guest])
   if (i.guest && i.project_id) await t.q('INSERT INTO project_members VALUES($1,$2) ON CONFLICT DO NOTHING', [i.project_id, uid])
+  await audit(t, { id: uid, org_id: i.org_id }, 'akses', i.guest ? 'terima jemputan sebagai tetamu' : 'sertai syarikat')
   return i.org_id
 }
 export type NewUser = { email: string; name: string; workspace?: string; invite?: string | null; hash?: string | null; verified?: boolean; handle?: string }
@@ -156,7 +159,7 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
       // Google hanya berkuasa atas alamat gmail.com dan domain Workspace. Alamat lain mungkin sudah bertukar tangan.
       const r = await arrive({ email: mailbox.data, name: String(k.name ?? '').trim().slice(0, 80), sub: String(k.sub), sure: mailbox.data.endsWith('@gmail.com') || !!k.hd }, { invite: d.invite })
       if ('join' in r) { await open(c, 'join', r.join!, 30); return c.redirect('/daftar') }
-      await login(c, r.u!, r.o!); return c.redirect(r.cleared ? '/akaun?ok=bersih' : '/')
+      const j: any = await (await login(c, r.u!, r.o!)).json(); if (j.two) return c.redirect('/dua-langkah'); return c.redirect(r.cleared ? '/akaun?ok=bersih' : '/')
     } catch (e: any) {
       const code = e instanceof HTTPException ? /^google_/.test(e.message) ? e.message : e.status === 403 || e.status === 404 || e.status === 409 ? 'jemputan' : 'google_gagal' : 'google_gagal'
       if (!(e instanceof HTTPException)) console.error('Google gagal:', e.message)
@@ -195,7 +198,7 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
     const r = await verifyAuthenticationResponse({ response: b.response as any, expectedChallenge: d.challenge, expectedOrigin: s.origin, expectedRPID: s.id, requireUserVerification: true, credential: { id: k.id, publicKey: new Uint8Array(Buffer.from(k.public_key, 'base64url')), counter: Number(k.counter), transports: k.transports } }).catch(() => null)
     if (!r?.verified) return fail(401, BAD)
     const o = await db.tx(async t => { await t.q('UPDATE passkeys SET counter=$1,used_at=now() WHERE id=$2', [r.authenticationInfo.newCounter, k.id]); return settle(t, kit, k.user_id, k.email, b.invite) })
-    return login(c, k.user_id, o)
+    return login(c, k.user_id, o, {}, true)
   })
   app.post('/api/auth/passkey/signup/options', async c => {
     const b = await body(c, z.object({ name, email: email.optional(), workspace: name.optional(), invite })), mailbox = b.invite ? (await kit.invite(db, b.invite)).email : b.email ?? fail(400, 'Email tidak sah')
@@ -207,7 +210,7 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
   app.post('/api/auth/passkey/signup', async c => {
     const b = await body(c, z.object({ response })), d = await take(db, c, 'daftar'), k = await checkNew(c, b.response, d.challenge)
     const r = await db.tx(async t => { const r = await makeUser(t, kit, d); await keep(t, c, r.u, k); return r })
-    return login(c, r.u, r.o)
+    return login(c, r.u, r.o, {}, true)
   })
 
   // ---- Selepas log masuk. Didaftarkan selepas semakan sesi.
@@ -215,6 +218,8 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
     // Cara masuk baru kekal walaupun sesi dibuang, jadi ia hanya boleh ditambah sejurus selepas log masuk.
     const recent = async (c: Context) => (await db.q(`SELECT 1 FROM sessions WHERE token_hash=$1 AND created_at>now()-interval '15 minutes'`, [sha(getCookie(c, 'sid') ?? '')])).length > 0
     const fresh = async (c: Context) => { if (!await recent(c)) fail(403, 'Log masuk semula dahulu untuk ubah cara log masuk.') }
+    // Sesi yang hanya melepasi satu langkah tidak boleh menukar langkah kedua yang sudah ada, kalau mana-mana syarikat orang ini mewajibkannya.
+    const enrol = async (c: Context) => { const u = c.get('user'); if (!u.strong && (await db.q('SELECT 1 FROM memberships m JOIN orgs o ON o.id=m.org_id WHERE m.user_id=$1 AND o.need_two AND NOT m.guest AND EXISTS(SELECT 1 FROM passkeys WHERE user_id=$1)', [u.id])).length) fail(403, 'Log masuk dengan passkey anda dahulu.') }
     const ways = async (q: DB, uid: number) => {
       const [u] = await q.q('SELECT password_hash IS NOT NULL has FROM users WHERE id=$1', [uid]), [g] = await q.q(`SELECT email FROM identities WHERE user_id=$1 AND provider='google'`, [uid])
       const keys = await q.q('SELECT id,name,created_at,used_at FROM passkeys WHERE user_id=$1 ORDER BY created_at', [uid])
@@ -225,19 +230,19 @@ export function authRoutes(app: Hono<any>, kit: Kit) {
     app.post('/api/me/google', async c => { await fresh(c); return startGoogle(c, { user: c.get('user').id }) })
     app.delete('/api/me/google', async c => { const u = c.get('user'); await fresh(c); await db.tx(async t => { await guard(t, u.id); await t.q(`DELETE FROM identities WHERE user_id=$1 AND provider='google'`, [u.id]) }); return c.json({ ok: true }) })
     app.post('/api/me/passkeys/options', async c => {
-      const u = c.get('user'); await fresh(c)
+      const u = c.get('user'); await fresh(c); await enrol(c)
       const [x] = await db.q('SELECT handle FROM users WHERE id=$1', [u.id]), have = await db.q('SELECT id FROM passkeys WHERE user_id=$1', [u.id]); if (have.length >= 20) fail(400, 'Had 20 passkey. Buang yang lama dahulu.')
       const o = await newKey(c, { handle: x.handle, email: u.email, name: u.name }, have.map(k => k.id))
       await open(c, 'tambah', { challenge: o.challenge, user: u.id }, 5); return c.json(o)
     })
     app.post('/api/me/passkeys', async c => {
       const u = c.get('user'), b = await body(c, z.object({ response })), d = await take(db, c, 'tambah'); if (d.user !== u.id) fail(400, BAD)
-      await keep(db, c, u.id, await checkNew(c, b.response, d.challenge)); await mail?.method(db, u.email, u.lang ?? null, 'Passkey'); return c.json({ ok: true })
+      await keep(db, c, u.id, await checkNew(c, b.response, d.challenge)); await db.q('UPDATE sessions SET strong=true WHERE token_hash=$1', [sha(getCookie(c, 'sid') ?? '')]); await mail?.method(db, u.email, u.lang ?? null, 'Passkey'); return c.json({ ok: true })
     })
     app.delete('/api/me/passkeys/:id', async c => {
-      const u = c.get('user'); await fresh(c)
+      const u = c.get('user'); await fresh(c); await enrol(c)
       await db.tx(async t => { await guard(t, u.id); if (!(await t.q('DELETE FROM passkeys WHERE id=$1 AND user_id=$2 RETURNING 1', [c.req.param('id'), u.id])).length) fail(404, 'Tidak dijumpai') }); return c.json({ ok: true })
     })
-    return { fresh, recent }
+    return { fresh, recent, enrol }
   }
 }

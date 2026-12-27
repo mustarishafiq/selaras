@@ -28,6 +28,7 @@ import { LockDot } from './lock.tsx'
 
 const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.HolidayPage }))), Account = lazy(() => import('./account.tsx').then(m => ({ default: m.Account }))), Reset = lazy(() => import('./account.tsx').then(m => ({ default: m.Reset })))
 const Auth = lazy(() => import('./auth.tsx').then(m => ({ default: m.Auth }))), Join = lazy(() => import('./auth.tsx').then(m => ({ default: m.Join })))
+const TwoStep = lazy(() => import('./two.tsx').then(m => ({ default: m.TwoStep }))), TwoGate = lazy(() => import('./two.tsx').then(m => ({ default: m.TwoGate })))
 const PhoneSheet = lazy(() => import('./install.tsx').then(m => ({ default: m.PhoneSheet })))
 const ApiDoc = lazy(() => import('./apidoc.tsx').then(m => ({ default: m.ApiDoc })))
 const OwnerPage = lazy(() => import('./owner.tsx').then(m => ({ default: m.OwnerPage })))
@@ -43,11 +44,12 @@ function App() {
   if (path.startsWith('/nombor/')) return <ConfirmPhone token={path.split('/')[2]} />
   if (path.startsWith('/reset/')) return <Reset token={path.split('/')[2]} />
   if (path === '/daftar') return <Join />
+  if (path === '/dua-langkah') return <TwoStep />
   if (error?.status === 401) return <Auth />
   if (error && !u) return error.status === 0 || error.status >= 502 ? <Offline /> : <Problem e={error} />
-  if (u && u.held == null && path === '/mula') return u.role === 'admin' && (u.fresh || midway()) ? <Start /> : <Redirect to="/" replace />
+  if (u && u.held == null && !u.gate && path === '/mula') return u.role === 'admin' && (u.fresh || midway()) ? <Start /> : <Redirect to="/" replace />
   if (u?.fresh && u.held == null && path === '/' && !location.search && !sessionStorage.getItem('ke')) return <Redirect to="/mula" replace />
-  return u ? u.held != null ? <Held u={u} /> : <Shell u={u} /> : <Loading />
+  return u ? u.held != null ? <Held u={u} /> : u.gate ? <TwoGate u={u} /> : <Shell u={u} /> : <Loading />
 }
 // Tetamu dengan satu project terus masuk ke project itu.
 function GuestHome() { const { data } = useGet('/projects'), l = data?.filter((p: any) => !p.archived); return !l ? <Loading /> : l.length === 1 ? <Redirect to={`/p/${l[0].id}`} replace /> : <Redirect to="/project" replace /> }

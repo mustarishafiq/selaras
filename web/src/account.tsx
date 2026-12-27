@@ -4,9 +4,10 @@ import { useLocation } from 'wouter'
 import { Check, Fingerprint, KeyRound, Mail as MailI, MailCheck, Pipette } from 'lucide-react'
 import { lang, T, TS } from './i18n.ts'
 import { act, ago, api, qc, toast, useGet } from './lib.ts'
-import { AuthFrame, canPasskey, GoogleIcon, passkeyError, toGoogle, why } from './auth.tsx'
+import { AuthFrame, enter, canPasskey, GoogleIcon, passkeyError, toGoogle, why } from './auth.tsx'
 import { ask } from './controls.tsx'
 import { DEFAULT, palette, setTheme } from './theme.ts'
+import { TwoCard } from './two.tsx'
 import { MyAlerts } from './channels.tsx'
 import { MyFeeds } from './feed.tsx'
 import { MyKeys } from './connect.tsx'
@@ -22,7 +23,7 @@ export function Forgot({ back, start }: { back: () => void; start: string }) {
 export function Reset({ token }: { token: string }) {
   const { data, error } = useGet(`/auth/reset/${token}`), [pw, setPw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [, go] = useLocation()
   return <AuthFrame>{error ? <div className="stack"><Problem e={error} /><button className="btn" onClick={() => { go('/'); location.reload() }}>{T('Kembali ke log masuk')}</button></div> : !data ? <Loading />
-    : <form className="stack" onSubmit={async e => { e.preventDefault(); setBusy(true); setErr(''); try { await api('POST', `/auth/reset/${token}`, { password: pw }); qc.clear(); go('/', { replace: true }); location.reload() } catch (x: any) { setErr(TS(x.message)); setBusy(false) } }}><h1>{T('Password baru')}</h1><input type="email" autoComplete="username" value={data.email} readOnly aria-label="Email" /><Row label={T('Password baru')} hint={T('Sekurang-kurangnya 8 aksara')}><input required autoFocus type="password" minLength={8} autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} /></Row>{err && <p className="err" role="alert">{err}</p>}<button className="btn big" disabled={busy}>{T('Simpan password')}</button></form>}</AuthFrame>
+    : <form className="stack" onSubmit={async e => { e.preventDefault(); setBusy(true); setErr(''); try { enter(await api('POST', `/auth/reset/${token}`, { password: pw })) } catch (x: any) { setErr(TS(x.message)); setBusy(false) } }}><h1>{T('Password baru')}</h1><input type="email" autoComplete="username" value={data.email} readOnly aria-label="Email" /><Row label={T('Password baru')} hint={T('Sekurang-kurangnya 8 aksara')}><input required autoFocus type="password" minLength={8} autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} /></Row>{err && <p className="err" role="alert">{err}</p>}<button className="btn big" disabled={busy}>{T('Simpan password')}</button></form>}</AuthFrame>
 }
 const COLORS: [string, string | null][] = [['Pandan', null], [T('Laut'), '#1766C2'], ['Telang', '#5347D9'], [T('Manggis'), '#8B3A9E'], [T('Bunga raya'), '#C2255C'], [T('Karat'), '#B0480E'], [T('Zaitun'), '#66700F'], [T('Arang'), '#4A5A70']]
 function Colors({ now }: { now: string | null }) {
@@ -56,6 +57,6 @@ export function Account() {
   useEffect(() => { if (note === 'google') toast(T('Google disambung')); if (bad) toast(bad, true); if (note || bad) go('/akaun', { replace: true }) }, [])
   return <><header className="page-head acc-head"><Face name={u.name} id={u.id} size={56} /><div><h1>{u.name}</h1><p className="muted">{u.email}</p></div></header>{note === 'bersih' && <p className="notice">{T('Email anda kini disahkan. Password dan passkey lama dibuang kerana ia ditetapkan sebelum email disahkan. Tetapkan semula di bawah kalau perlu.')}</p>}<div className="hol-page">
     <div className="stack"><Colors now={u.theme} /><section><h2>{T('Bahasa dan nama')}</h2><form className="stack" onSubmit={async e => { e.preventDefault(); await act('PATCH', '/me', { name }, T('Nama disimpan')) }}><LangPick save /><Row label={T('Nama')}><input required maxLength={80} autoComplete="name" value={name} onChange={e => setName(e.target.value)} /></Row><button className="btn" disabled={!name.trim() || name.trim() === u.name}>{T('Simpan')}</button></form></section></div>
-    <div className="stack"><MyAlerts /><MyFeeds /><Ways u={u} />{!u.guest && <MyKeys />}</div>
+    <div className="stack"><MyAlerts /><MyFeeds /><Ways u={u} /><TwoCard />{!u.guest && <MyKeys />}</div>
   </div></>
 }

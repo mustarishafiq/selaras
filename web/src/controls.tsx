@@ -56,11 +56,11 @@ export function SheetFoot({ children, back }: { children: ReactNode; back?: Reac
   const close = useContext(CloseCtx)
   return <div className="sheet-foot">{back ?? <button type="button" className="btn ghost" onClick={close}>{T('Batal')}</button>}{children}</div>
 }
-type Ask = { title: string; text?: string; ok: string; done: (v: boolean) => void }
+type Ask = { title: string; text?: string; ok: string; calm?: boolean; done: (v: boolean) => void }
 let show: (a: Ask) => void = () => {}
-export const ask = (title: string, ok: string, text?: string) => new Promise<boolean>(done => show({ title, text, ok, done }))
+export const ask = (title: string, ok: string, text?: string, calm?: boolean) => new Promise<boolean>(done => show({ title, text, ok, calm, done }))
 export function Asker() {
   const [a, set] = useState<Ask | null>(null); useEffect(() => { show = set }, [])
   const end = (v: boolean) => { a!.done(v); set(null) }
-  return a && <Sheet title={a.title} onClose={() => end(false)} small foot={<><button autoFocus className="btn ghost" onClick={() => end(false)}>{T('Batal')}</button><button className="btn danger" onClick={() => end(true)}>{a.ok}</button></>}>{a.text && <p>{a.text}</p>}</Sheet>
+  return a && <Sheet title={a.title} onClose={() => end(false)} small foot={<><button autoFocus className="btn ghost" onClick={() => end(false)}>{T('Batal')}</button><button className={a.calm ? 'btn' : 'btn danger'} onClick={() => end(true)}>{a.ok}</button></>}>{a.text && <p>{a.text}</p>}</Sheet>
 }

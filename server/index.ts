@@ -4,6 +4,7 @@ import { openDb } from './db.ts'
 import { createApp } from './app.ts'
 import { runAlerts } from './alerts.ts'
 import { sweepDocs } from './docs.ts'
+import { sweepAudit } from './audit.ts'
 import { runTimed } from './rules.ts'
 import { runRepeats } from './repeats.ts'
 import { createMail, smtp } from './mail.ts'
@@ -27,6 +28,7 @@ const alerts = async () => { await runRepeats(db).catch(e => console.error('Kerj
 await alerts()
 const bills = () => billing.tick().catch(e => console.error('Semakan bayaran gagal:', e)); bills(); setInterval(bills, 5 * 60_000)
 setInterval(alerts, 10 * 60_000)
+setInterval(() => sweepAudit(db).catch(e => console.error('Bersih log audit gagal:', e)), 6 * 3600_000)
 setInterval(() => mail.tick().catch(e => console.error('Email gagal:', e)), 10_000)
 setInterval(() => wa.tick().catch(e => console.error('WhatsApp gagal:', e)), 10_000)
 setInterval(() => tg.tick().catch(e => console.error('Telegram gagal:', e)), 10_000)

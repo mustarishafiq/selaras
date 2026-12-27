@@ -220,6 +220,15 @@ ALTER TABLE invites ADD COLUMN IF NOT EXISTS project_id int REFERENCES projects 
 ALTER TABLE comments ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false;
 ALTER TABLE files ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false;
 ALTER TABLE fields ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS audit(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, who text NOT NULL, kind text NOT NULL, text text NOT NULL, project_id int REFERENCES projects ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS audit_org ON audit(org_id,id DESC);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_on timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_secret text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_new text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_step bigint NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS recovery(user_id int NOT NULL REFERENCES users ON DELETE CASCADE, hash text NOT NULL, PRIMARY KEY(user_id,hash));
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS strong boolean NOT NULL DEFAULT false;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS need_two boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS feeds(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, token_hash text NOT NULL UNIQUE, scope text NOT NULL CHECK(scope IN('me','project','all')), project_id int REFERENCES projects ON DELETE CASCADE, span boolean NOT NULL, done boolean NOT NULL, holidays boolean NOT NULL, used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS bills_org ON bills(org_id,id DESC);
 CREATE INDEX IF NOT EXISTS bills_wait ON bills(state,id DESC) WHERE state IN('open','review');

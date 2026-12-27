@@ -19,17 +19,17 @@ export const why = () => { const k = new URLSearchParams(location.search).get('r
 export const passkeyError = (e: any) => e.status !== undefined ? TS(e.message) : e.name === 'InvalidStateError' ? T('Peranti ini sudah ada passkey untuk akaun ini.') : e.name === 'NotAllowedError' || e.name === 'AbortError' ? T('Passkey dibatalkan, atau tiada passkey pada peranti ini.') : T('Peranti atau browser ini tidak dapat guna passkey.')
 export const canPasskey = browserSupportsWebAuthn()
 export const toGoogle = async (path = '/auth/google', body: object = {}) => { location.href = (await api('POST', path, body)).url }
-const enter = (r: any) => { qc.clear(); if (r?.join) return location.replace('/daftar'); location.replace(r?.cleared ? '/akaun?ok=bersih' : sessionStorage.getItem('ke') ?? '/') }
+export const enter = (r: any) => { qc.clear(); if (r?.two) return location.replace('/dua-langkah'); if (r?.join) return location.replace('/daftar'); location.replace(r?.cleared ? '/akaun?ok=bersih' : sessionStorage.getItem('ke') ?? '/') }
 
 // Enam petak, satu input sebenar. Telefon boleh isi PIN terus daripada email.
-function Pin({ email, onDone, resend, back }: { email: string; onDone: (pin: string) => Promise<void>; resend: () => Promise<void>; back: () => void }) {
+export function Pin({ email, onDone, resend, back, head, alt }: { email?: string; onDone: (pin: string) => Promise<void>; resend?: () => Promise<void>; back?: () => void; head?: ReactNode; alt?: ReactNode }) {
   const [v, setV] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [left, setLeft] = useState(60), box = useRef<HTMLInputElement>(null)
   useEffect(() => { if (left <= 0) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t) }, [left])
   const send = async (pin: string) => { setBusy(true); setErr(''); try { await onDone(pin) } catch (x: any) { setErr(TS(x.message)); setV(''); setBusy(false); setTimeout(() => box.current?.focus()) } }
-  return <form className="stack sent" onSubmit={e => { e.preventDefault(); if (v.length === 6) send(v) }}><MailCheck size={46} /><h1>{T('Masukkan PIN')}</h1><p>{T('Kami hantar 6 nombor ke {0}. PIN sah selama 10 minit.', email)}</p>
+  return <form className="stack sent" onSubmit={e => { e.preventDefault(); if (v.length === 6) send(v) }}>{head ?? <><MailCheck size={46} /><h1>{T('Masukkan PIN')}</h1><p>{T('Kami hantar 6 nombor ke {0}. PIN sah selama 10 minit.', email)}</p></>}
     <label className={err ? 'pin bad' : 'pin'}><span className="sr">{T('PIN 6 nombor')}</span><input ref={box} autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={v} disabled={busy} onChange={e => { const n = e.target.value.replace(/\D/g, '').slice(0, 6); setV(n); if (n.length === 6) send(n) }} />{Array.from({ length: 6 }, (_, k) => <i key={k} aria-hidden className={k < v.length ? 'on' : k === v.length ? 'now' : ''}>{v[k]}</i>)}</label>
     {err && <p className="err" role="alert">{err}</p>}<button className="btn big" disabled={busy || v.length < 6}>{T('Sahkan')}</button>
-    <div className="auth-alt"><button type="button" className="link" onClick={back}>{T('Tukar email')}</button><button type="button" className="link" disabled={left > 0} onClick={async () => { setErr(''); setV(''); try { await resend(); setLeft(60); box.current?.focus() } catch (x: any) { setErr(TS(x.message)) } }}>{left > 0 ? T('Hantar semula dalam {0} saat', left) : T('Hantar PIN semula')}</button></div></form>
+    {alt ?? <div className="auth-alt"><button type="button" className="link" onClick={back}>{T('Tukar email')}</button><button type="button" className="link" disabled={left > 0} onClick={async () => { setErr(''); setV(''); try { await resend!(); setLeft(60); box.current?.focus() } catch (x: any) { setErr(TS(x.message)) } }}>{left > 0 ? T('Hantar semula dalam {0} saat', left) : T('Hantar PIN semula')}</button></div>}</form>
 }
 
 type Way = 'pin' | 'passkey' | 'password'

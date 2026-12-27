@@ -8,7 +8,7 @@ import { android, handy, inside, install, installed, ios, usePhone } from './pus
 import { useAlertHere } from './phone.tsx'
 
 const Art = ({ on }: { on: boolean }) => <div className={on ? 'ph-art on' : 'ph-art'} aria-hidden><div className="ph-body"><i className="ph-cam" /><div className="ph-note"><img src="/icon.svg" alt="" /><span><b>{me().org_name}</b>{T('Danial tugaskan anda: Semak poster promosi')}</span></div><div className="ph-grid">{Array.from({ length: 11 }, (_, k) => <i key={k} />)}<span><img src="/icon.svg" alt="" /><small>Selaras</small></span></div></div></div>
-function Qr({ text }: { text: string }) {
+export function Qr({ text }: { text: string }) {
   const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`
   return <svg className="ph-qr" viewBox={`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label={T('Kod QR ke {0}', text)} shapeRendering="crispEdges"><rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" /><path d={d} fill="#12213A" /></svg>
 }

@@ -2,6 +2,8 @@ import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createScan } from '../server/scan.ts'
+import { recorded } from '../server/audit.ts'
+import { totp } from '../server/two.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runTimed } from '../server/rules.ts'
@@ -938,4 +940,35 @@ test('akses tetamu: hanya project yang dijemput, dan tiada maklumat dalaman terl
   await admin('PATCH', `/items/${i.id}`, { assignee_id: u.id }, 400); await admin('PATCH', P, { lead_id: u.id }, 400); await admin('PATCH', `${P}/statuses/${p.statuses[0].id}`, { approver_id: u.id }, 400); await admin('PATCH', P, { member_ids: [] }); assert.equal((await admin('GET', `${P}/guests`)).guests.length, 1); await admin('PATCH', `/projects/${q.id}`, { member_ids: [u.id] }); await g('GET', `/projects/${q.id}`, undefined, 404)
   // Jemput ke project kedua terus ditambah; buang dari kedua-duanya menutup akaun.
   assert.equal((await admin('POST', `/projects/${q.id}/guests`, { email: 'client@luar.test' })).added, 'Client Satu'); assert.equal((await g('GET', '/projects')).length, 2); await admin('DELETE', `${P}/guests/${u.id}`); assert.equal((await g('GET', '/projects')).length, 1); await admin('DELETE', `/projects/${q.id}/guests/${u.id}`); await g('GET', '/projects', undefined, 401)
+})
+
+test('2FA: langkah kedua, kod pemulihan, diwajibkan oleh syarikat, dan buang oleh admin', async () => {
+  const W = await joinOrg('langkah@x.test'), login = async (email: string, password = 'rahsia123') => { const r = await app.request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) }), ck = r.headers.getSetCookie().map(x => x.split(';')[0]); return { j: await r.json() as any, ck: ck.join('; ') } }
+  const go = async (ck: string, m: string, u: string, b?: any) => { const r = await app.request('/api' + u, { method: m, headers: { 'content-type': 'application/json', cookie: ck, origin: 'http://localhost' }, ...(b ? { body: JSON.stringify(b) } : {}) }); return { s: r.status, j: await r.json() as any, ck: r.headers.getSetCookie().map(x => x.split(';')[0]).find(x => x.startsWith('sid=') && x.length > 10) ?? '' } }
+  assert.equal(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), '287082'); assert.equal(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', Math.floor(1111111109 / 30)), '081804')
+  const other = await cookieOf('langkah@x.test'), id = (await W('GET', '/me')).id, { secret } = await W('POST', '/me/two/setup'), now = () => Math.floor(Date.now() / 30_000), s0 = now(); await W('POST', '/me/two', { code: '000000' }, 400)
+  const { codes } = await W('POST', '/me/two', { code: totp(secret, s0) }); assert.equal(codes.length, 10); assert.equal((await go(other, 'GET', '/me')).s, 401, 'peranti lain dilog keluar'); assert.ok(!JSON.stringify(await db.q('SELECT * FROM recovery')).includes(codes[0])); await W('POST', '/me/two/setup', undefined, 409)
+  // Password betul sahaja tidak memberi sesi. Kod yang sudah diguna ditolak, kod seterusnya diterima.
+  const a = await login('langkah@x.test'); assert.deepEqual(a.j, { two: true }); assert.ok(!/(^|; )sid=/.test(a.ck)); assert.equal((await go(a.ck, 'GET', '/me')).s, 401); assert.equal((await go(a.ck, 'POST', '/auth/two', { code: totp(secret, s0) })).s, 400)
+  const ok = await go(a.ck, 'POST', '/auth/two', { code: totp(secret, s0 + 1) }); assert.equal(ok.s, 200); assert.equal((await go(ok.ck, 'GET', '/me')).j.strong, true); assert.equal((await go(a.ck, 'POST', '/auth/two', { code: codes[1] })).s, 401, 'tiket sekali guna')
+  const b = await login('langkah@x.test'), r1 = await go(b.ck, 'POST', '/auth/two', { code: codes[0].toUpperCase() }); assert.equal(r1.s, 200); assert.equal((await go(r1.ck, 'GET', '/me/two')).j.left, 9); const b2 = await login('langkah@x.test'); assert.equal((await go(b2.ck, 'POST', '/auth/two', { code: codes[0] })).s, 400)
+  for (let n = 0; n < 5; n++) await go(b2.ck, 'POST', '/auth/two', { code: '111111' }); assert.equal((await go(b2.ck, 'POST', '/auth/two', { code: codes[2] })).s, 401, 'terlalu banyak cubaan')
+  // Admin tidak boleh mewajibkan selagi dia sendiri belum ada. Selepas itu, sesi satu langkah hanya boleh menyediakan langkah kedua.
+  await admin('PUT', '/org/security', { need_two: true }, 400); await W('PUT', '/org/security', { need_two: true }, 403); await db.q("UPDATE sessions SET strong=true WHERE user_id=(SELECT id FROM users WHERE email='a@x.test')"); await admin('PUT', '/org/security', { need_two: true })
+  const L = await joinOrg('lemah2fa@x.test'); assert.equal((await L('GET', '/me')).gate, true); assert.match((await L('GET', '/projects', undefined, 403)).error, /mewajibkan 2FA/); await L('POST', '/keys', { name: 'x', can_write: true, days: 30 }, 403); const x = await L('POST', '/me/two/setup'); await L('POST', '/me/two', { code: totp(x.secret, now()) }); await L('GET', '/projects')
+  const g0 = await mk('umum', 'TFA'), { token } = await admin('POST', `/projects/${g0.id}/guests`, { email: 'tdua@luar.test' }), g = client(); await g('POST', `/invites/${token}/accept`, { name: 'T', password: 'rahsia123' }); await g('GET', '/projects')
+  await W('DELETE', `/members/${id}/two`, undefined, 403); await admin('DELETE', `/members/${id}/two`); await admin('PUT', '/org/security', { need_two: false }); const c = await login('langkah@x.test'); assert.equal(c.j.ok, true); assert.equal((await db.q('SELECT count(*)::int n FROM recovery WHERE user_id=$1', [id]))[0].n, 0)
+})
+
+test('log audit: perubahan akses, tetapan dan pemadaman direkod, admin sahaja boleh baca', async () => {
+  const p = await mk('umum', 'ADT'), P = `/projects/${p.id}`, m = await joinOrg('rekod@x.test'), id = (await m('GET', '/me')).id, first = (await admin('GET', '/audit')).rows[0]; assert.equal(first.text, 'sertai syarikat')
+  await admin('PATCH', P, { visibility: 'private', member_ids: [id] }); await admin('PATCH', P, { visibility: 'private' }); await admin('PATCH', P, { visibility: 'salah' }, 400); await admin('PATCH', `/members/${id}`, { role: 'viewer' }); await m('PATCH', `/members/${id}`, { role: 'admin' }, 403)
+  const i = await admin('POST', `${P}/items`, { title: 'Hilang nanti' }); await admin('DELETE', `/items/${i.id}`); await admin('DELETE', `/members/${id}`)
+  const { rows } = await admin('GET', '/audit'), since = rows.filter((r: any) => r.id > first.id).map((r: any) => [r.kind, r.text]).reverse()
+  assert.deepEqual(since, [['akses', 'hadkan ADT kepada orang terpilih'], ['akses', 'beri akses ADT kepada R'], ['akses', 'tukar peranan R: Staff ke Lihat sahaja'], ['padam', 'padam kerja: ADT-1 Hilang nanti'], ['akses', 'buang R daripada syarikat']])
+  assert.ok((await admin('GET', '/audit?kind=padam')).rows.every((r: any) => r.kind === 'padam')); assert.equal((await admin('GET', '/audit?q=hilang')).rows.length, 1); await admin('GET', '/audit?kind=x', undefined, 400); assert.equal((await admin('GET', `/audit?before=${first.id}`)).rows.some((r: any) => r.id >= first.id), false)
+  const o = await joinOrg('rekod2@x.test'); await o('GET', '/audit', undefined, 403); assert.ok(!(await outsider('GET', '/audit')).rows.some((r: any) => r.text.includes('ADT')))
+  // Setiap laluan yang mengubah sesuatu mesti direkod, atau disenaraikan di sini sebagai kerja harian biasa.
+  const daily = /^\/api\/(auth|invites\/|platform|billing|pay|push|notifications|feeds|views|timer|time|links|schedule|requests|approvals|items|guide|telegram\/test|wa\/test|mail\/test|webhooks\/\d+\/(test|sends)|hooks|repo|repeats\/\d+$|docs|boards(\/\d+)?$|me(\/(google|phone.*|telegram|passkeys\/options|two\/(setup|codes)))?$|projects\/\d+\/(items.*|docs|pull|repeats|sprints.*|releases.*)$)/
+  for (const r of app.routes) { if (['GET', 'ALL'].includes(r.method) || !r.path.startsWith('/api/') || /\/v1|\*/.test(r.path)) continue; const u = r.path.replace(/:\w+(\{[^}]*\})?/g, '1'); assert.ok(recorded(r.method, u) || daily.test(u) && !(r.method === 'DELETE' && /docs|boards|sprints|releases|repeats/.test(u)) || r.path === '/api/items/:id', `${r.method} ${r.path} tidak direkod`) }
 })

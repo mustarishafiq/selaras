@@ -16,6 +16,8 @@ import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createScan, Down, VIRUS, type Scan } from './scan.ts'
 import { pullRoutes, type Pull } from './pull.ts'
+import { audit, auditRoutes, watch } from './audit.ts'
+import { askTwo, NEED, setupPath, twoOn, twoPublic, twoRoutes } from './two.ts'
 import { GUEST, guestItems, guestPath, guestPeople, guestProject, guestRoutes, guestViews } from './guests.ts'
 import { feedPublic, feedRoutes } from './feed.ts'
 import { docRoutes } from './docs.ts'
@@ -38,7 +40,7 @@ import { MAX_IMPORT } from '../shared/import.ts'
 import { template as tpl, type Lang } from '../shared/i18n.ts'
 import { COLORS, DEFAULT_ALERTS, PRIORITIES, TEMPLATES, VIEWS } from '../shared/templates.ts'
 
-export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; guest?: boolean; org_id: number; org_name: string; lang?: string | null; chain?: Chain; quiet?: Map<number, any[]> }
+export type User = { id: number; name: string; email: string; role: 'admin' | 'member' | 'viewer'; guest?: boolean; strong?: boolean; org_id: number; org_name: string; lang?: string | null; chain?: Chain; quiet?: Map<number, any[]> }
 type Env = { Variables: { user: User } }
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -239,7 +241,7 @@ export async function addComment(t: DB, u: User, i: any, text: string, mentions:
   await notify(t, u, [i.assignee_id ?? (u.guest ? p.lead_id : null), ...fans].filter(x => x && !ok.includes(x)), i.id, 'comment', `${u.name} komen pada ${i.code} ${i.title}`)
   return cid as number
 }
-const dropItem = (db: DB, u: User, iid: number) => db.tx(async t => { await t.q(`SELECT set_config('selaras.user',$1,true)`, [String(u.id)]); await t.q('DELETE FROM items WHERE id=$1', [iid]) })
+const dropItem = (db: DB, u: User, iid: number) => db.tx(async t => { await t.q(`SELECT set_config('selaras.user',$1,true)`, [String(u.id)]); const [i] = await t.q(`SELECT p.key||'-'||i.num||' '||i.title n,p.id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.id=$1`, [iid]); await t.q('DELETE FROM items WHERE id=$1', [iid]); if (i) await audit(t, u, 'padam', `padam kerja: ${i.n}`, i.id) })
 // Import dan pembatalannya tidak menghantar webhook untuk setiap baris.
 const quiet = (t: DB) => t.q(`SELECT set_config('selaras.quiet','1',true)`)
 const core = { project, item, people, createItem, updateItem, changeStatus, pushLinked, addComment, dropItem }
@@ -280,14 +282,17 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   }
   // Sesi yang masih digunakan disambung sendiri, supaya app di phone tidak minta log masuk setiap bulan.
   const keep = (c: Context, t: string) => setCookie(c, 'sid', t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 2592000, secure: process.env.COOKIE_SECURE === '1' })
-  const login = async (c: Context, uid: number, org: number, extra: object = {}) => {
+  // strong: langkah kedua sudah dibuktikan (app authenticator, kod pemulihan atau passkey).
+  const login = async (c: Context, uid: number, org: number, extra: object = {}, strong = false) => !strong && await twoOn(db, uid) ? askTwo(db, c, uid, org, extra) : session(c, uid, org, extra, strong)
+  const session = async (c: Context, uid: number, org: number, extra: object = {}, strong = false) => {
     const t = randomBytes(32).toString('base64url')
-    await db.q(`INSERT INTO sessions VALUES($1,$2,$3,now()+interval '30 days')`, [sha(t), uid, org])
+    await db.q(`INSERT INTO sessions(token_hash,user_id,org_id,expires_at,strong) VALUES($1,$2,$3,now()+interval '30 days',$4)`, [sha(t), uid, org, strong])
     keep(c, t); return c.json({ ok: true, ...extra })
   }
 
   const invite = async (q: DB, token: string) => (await q.q(`SELECT i.*,o.name org_name FROM invites i JOIN orgs o ON o.id=i.org_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha(token)]))[0] ?? fail(404, 'Jemputan ini sudah digunakan atau tamat tempoh')
   const kit = { db, mail, google, url, fail, body, limit, login, invite, name, email }, secured = authRoutes(app, kit)
+  twoPublic(app, { db, fail, body, limit, session })
 
   app.post('/api/auth/signup', async c => {
     const b = await body(c, z.object({ name, email, password, workspace: name }))
@@ -350,13 +355,15 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   const waKit = { db, wa, fail, body, limit }; waPublic(app, waKit)
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,m.guest,o.id org_id,o.name org_name,CASE WHEN o.held_at IS NOT NULL THEN o.held_why END held,o.seen_at IS NULL OR o.seen_at<now()-interval '1 hour' quiet,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,m.guest,s.strong,o.need_two AND NOT m.guest AND NOT s.strong gate,o.id org_id,o.name org_name,CASE WHEN o.held_at IS NOT NULL THEN o.held_why END held,o.seen_at IS NULL OR o.seen_at<now()-interval '1 hour' quiet,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     if (u.aging) { await db.q(`UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1`, [sha(t!)]); keep(c, t!) }
-    delete u.aging; if (u.held !== null && !heldPath(c.req.method, c.req.path)) fail(403, HELD); if (u.quiet && u.held === null) await db.q('UPDATE orgs SET seen_at=now() WHERE id=$1', [u.org_id]); delete u.quiet; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); if (u.guest && !guestPath(c.req.method, c.req.path)) fail(403, GUEST); c.set('user', u); await next()
+    delete u.aging; if (u.held !== null && !heldPath(c.req.method, c.req.path)) fail(403, HELD); if (u.quiet && u.held === null) await db.q('UPDATE orgs SET seen_at=now() WHERE id=$1', [u.org_id]); delete u.quiet; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); if (u.guest && !guestPath(c.req.method, c.req.path)) fail(403, GUEST); if (u.gate && !setupPath(c.req.path)) fail(403, NEED); c.set('user', u); const note = await watch(db, u, c); await next(); if (note && c.res.status < 300) await note().catch(e => console.error('Log audit gagal:', e))
   })
-  const { fresh, recent } = secured()
+  const { fresh, recent, enrol } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
+
+  twoRoutes(app, { db, fail, body, num, admin, limit, fresh, recent, enrol }); auditRoutes(app, { db, fail, admin })
 
   app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, fresh: await isNew(db, u), owner: await isOwner(db, u), plan: u.guest ? null : await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
   app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })

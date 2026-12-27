@@ -223,6 +223,16 @@ Untuk client atau vendor di luar syarikat. Admin atau ketua project menjemput me
 - Tetamu tidak dikira dalam pelan. Had 100 tetamu bagi setiap syarikat.
 - Laluan API untuk tetamu disenaraikan satu per satu dalam `server/guests.ts`. Laluan baru tertutup kepada mereka sehingga ditambah di situ.
 
+## Keselamatan: 2FA dan log audit
+
+Di Tetapan, tab **Keselamatan** (admin sahaja).
+
+- Setiap orang boleh menghidupkan 2FA di halaman Akaun dengan mana-mana app authenticator, dan menyimpan 10 kod pemulihan. Log masuk dengan passkey sudah dikira dua langkah.
+- Admin boleh mewajibkannya untuk semua staff. Sesiapa yang belum ada hanya boleh menyediakannya, dan tidak nampak data syarikat sehingga siap. Tetamu dan kunci API tidak terlibat.
+- Kalau phone staff hilang, admin boleh buang 2FA mereka di tab yang sama. Kalau orang itu juga ahli syarikat lain, dia perlu guna kod pemulihan sendiri.
+- Log audit merekod siapa ubah akses dan tetapan, dan siapa padam apa. Boleh ditapis dan dimuat turun sebagai Excel. Rekod disimpan setahun.
+- Senarai perkara yang direkod ada dalam `server/audit.ts`. Ujian gagal kalau laluan baru yang mengubah sesuatu tidak direkod atau tidak disenaraikan sebagai kerja harian.
+
 ## Sync kalendar
 
 Butang **Sync kalendar** di halaman Jadual, atau di halaman Akaun. Setiap orang buat link sendiri untuk Google Calendar, Outlook atau kalendar phone.
