@@ -1,6 +1,6 @@
 // Modul yang tidak termasuk dalam pelan syarikat: tetap nampak, tetapi berkunci dengan cara untuk membukanya.
 import { useState } from 'react'
-import { BellRing, Check, ChartNoAxesCombined, Code, GitPullRequest, Lock, Repeat, Rocket, Timer } from 'lucide-react'
+import { BellRing, Check, ChartNoAxesCombined, Code, GitPullRequest, Lock, Repeat, Rocket, Sparkles, Timer } from 'lucide-react'
 import { Link } from 'wouter'
 import { MODS, rm, type Mod } from '../../shared/bill.ts'
 import { T, TS } from './i18n.ts'
@@ -16,6 +16,7 @@ export const MOD: Record<Mod, { I: any; name: string; say: string; has: string[]
   chat: { I: BellRing, name: T('WhatsApp dan Telegram'), say: T('Alert sampai di tempat team memang berbual.'), has: [T('Guna nombor atau bot syarikat sendiri'), T('Digabung dalam satu mesej, tiada spam'), T('Senyap dari 10 malam hingga 7 pagi')] },
   repo: { I: GitPullRequest, name: T('GitHub dan GitLab'), say: T('Status kerja bergerak ikut kod.'), has: [T('GitHub, GitLab dan Bitbucket'), T('Branch, commit dan pull request pada setiap kerja'), T('Siap sendiri bila di-merge')] },
   api: { I: Code, name: T('API dan webhook'), say: T('Sambungkan Selaras dengan sistem lain.'), has: [T('Google Sheets, n8n dan sistem sendiri'), T('Webhook setiap kali kerja berubah'), T('Kunci untuk setiap orang')] },
+  ai: { I: Sparkles, name: T('Pembantu AI'), say: T('Tulis rancangan, dapat senarai kerja.'), has: [T('Rancangan lengkap dengan tarikh'), T('Minit mesyuarat menjadi kerja'), T('Had kos bulanan')] },
 }
 export const LockDot = ({ m }: { m: Mod }) => can(m) ? null : <Lock size={14} className="lk-dot" aria-label={T('Berkunci')} />
 

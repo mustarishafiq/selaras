@@ -1,7 +1,7 @@
 // Modul yang boleh dikunci. Papan, senarai, jadual, kalendar, carian, import dan export sentiasa terbuka, jadi data tidak pernah tersangkut.
-export const MODS = ['time', 'report', 'release', 'repeat', 'chat', 'repo', 'api'] as const
+export const MODS = ['time', 'report', 'release', 'repeat', 'chat', 'repo', 'api', 'ai'] as const
 export type Mod = typeof MODS[number]
-export const MOD_NAME: Record<Mod, string> = { time: 'Jejak masa', report: 'Laporan sprint', release: 'Versi', repeat: 'Kerja berulang', chat: 'WhatsApp dan Telegram', repo: 'GitHub dan GitLab', api: 'API dan webhook' }
+export const MOD_NAME: Record<Mod, string> = { time: 'Jejak masa', report: 'Laporan sprint', release: 'Versi', repeat: 'Kerja berulang', chat: 'WhatsApp dan Telegram', repo: 'GitHub dan GitLab', api: 'API dan webhook', ai: 'Pembantu AI' }
 // Kiraan pelan dan bayaran. Semua harga dalam sen, dan masa dalam milisaat UTC.
 export type Plan = { id: number; name: string; month: number; year: number; people: number; gb: number; free: boolean; active: boolean; mods: Mod[] }
 export type Cycle = 'month' | 'year'

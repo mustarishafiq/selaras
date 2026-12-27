@@ -13,6 +13,8 @@ import { fake, fakeLog } from './pull.fake.ts'
 import { runRepeats } from '../server/repeats.ts'
 import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
+import { createAi } from '../server/ai.ts'
+import { fakeAi, type Mode } from './ai.fake.ts'
 import { createMail, smtp, type Mail } from '../server/mail.ts'
 import { createHooks, post as postOut, type Hooks } from '../server/webhooks.ts'
 import { createPush, seal, type Push } from '../server/push.ts'
@@ -696,7 +698,7 @@ test('Pelan: had orang, bayaran melalui gateway, tempoh ihsan dan kunci baca sah
   await boss('PATCH', '/platform', { exempt: true }); await boss('PATCH', '/platform', { enabled: true, seller: 'Kedai Selaras' })
   const plans = (await boss('GET', '/platform')).plans, team = plans.find((p: any) => p.name === 'Team'); assert.equal((await boss('GET', '/billing')).on, false, 'syarikat pemilik dikecualikan')
   assert.equal((await db.q('SELECT count(*)::int n FROM orgs o WHERE NOT plan_exempt AND plan_until IS NULL'))[0].n, 0, 'semua syarikat sedia ada dapat 30 hari')
-  { const t = (await c('GET', '/me')).plan; assert.equal(t.name, 'Bisnes'); assert.equal(t.mods.length, 7); await db.q('UPDATE orgs SET plan_id=NULL,plan_until=NULL WHERE id=$1', [co.id]) }
+  { const t = (await c('GET', '/me')).plan; assert.equal(t.name, 'Bisnes'); assert.equal(t.mods.length, 8); await db.q('UPDATE orgs SET plan_id=NULL,plan_until=NULL WHERE id=$1', [co.id]) }
 
   // Had 5 orang: jemputan yang belum diterima turut dikira, dan tempat disemak sekali lagi semasa menyertai.
   const inv: string[] = []; for (let i = 0; i < 4; i++) inv.push((await c('POST', '/invites', { email: `k${i}@x.test`, role: 'member' })).token)
@@ -971,7 +973,7 @@ test('log audit: perubahan akses, tetapan dan pemadaman direkod, admin sahaja bo
   assert.ok((await admin('GET', '/audit?kind=padam')).rows.every((r: any) => r.kind === 'padam')); assert.equal((await admin('GET', '/audit?q=hilang')).rows.length, 1); await admin('GET', '/audit?kind=x', undefined, 400); assert.equal((await admin('GET', `/audit?before=${first.id}`)).rows.some((r: any) => r.id >= first.id), false)
   const o = await joinOrg('rekod2@x.test'); await o('GET', '/audit', undefined, 403); assert.ok(!(await outsider('GET', '/audit')).rows.some((r: any) => r.text.includes('ADT')))
   // Setiap laluan yang mengubah sesuatu mesti direkod, atau disenaraikan di sini sebagai kerja harian biasa.
-  const daily = /^\/api\/(auth|invites\/|platform|billing|pay|push|notifications|feeds|views|timer|time|links|schedule|requests|approvals|items|guide|telegram\/test|wa\/test|mail\/test|webhooks\/\d+\/(test|sends)|hooks|repo|repeats\/\d+$|docs|boards(\/\d+)?$|me(\/(google|phone.*|telegram|passkeys\/options|two\/(setup|codes)))?$|projects\/\d+\/(items.*|docs|pull|repeats|sprints.*|releases.*)$)/
+  const daily = /^\/api\/(auth|invites\/|platform|billing|pay|push|notifications|feeds|views|timer|time|links|schedule|requests|approvals|items|guide|telegram\/test|wa\/test|mail\/test|webhooks\/\d+\/(test|sends)|hooks|repo|repeats\/\d+$|ai\/runs\/\d+$|docs|boards(\/\d+)?$|me(\/(google|phone.*|telegram|passkeys\/options|two\/(setup|codes)))?$|projects\/\d+\/(items.*|docs|ai|pull|repeats|sprints.*|releases.*)$)/
   for (const r of app.routes) { if (['GET', 'ALL'].includes(r.method) || !r.path.startsWith('/api/') || /\/v1|\*/.test(r.path)) continue; const u = r.path.replace(/:\w+(\{[^}]*\})?/g, '1'); assert.ok(recorded(r.method, u) || daily.test(u) && !(r.method === 'DELETE' && /docs|boards|sprints|releases|repeats/.test(u)) || r.path === '/api/items/:id', `${r.method} ${r.path} tidak direkod`) }
 })
 
@@ -993,4 +995,40 @@ test('backup: ZIP lengkap untuk admin sahaja, tanpa rahsia, link sekali guna', a
   // ZIP64: had dikecilkan supaya laluan fail melebihi 4 GB turut diuji.
   const big = join(dir, 'big.zip'), parts: Uint8Array[] = []; for await (const b of zipStream((async function* () { yield { name: 'a.txt', data: 'satu' }; yield { name: 'b/é.txt', data: 'dua' } })(), 1)) parts.push(b); writeFileSync(big, Buffer.concat(parts))
   assert.equal(execFileSync('python3', ['-I', '-c', "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(z.read('a.txt').decode()+z.read('b/é.txt').decode())", big]).toString().trim(), 'satudua'); rmSync(dir, { recursive: true })
+})
+
+test('Pembantu AI: draf disemak dahulu, had kos, kunci tersembunyi dan ralat penyedia', async () => {
+  const pr = await mk('umum', 'AIP', 'org'), other = await joinOrg('nadiaai@contoh.my'), F = fakeAi({ draft: () => D }), day = (n: number) => new Date(Date.parse(today()) + n * 864e5).toISOString().slice(0, 10)
+  const ppl = (await admin('GET', `/projects/${pr.id}`)).people, me = ppl[0].id, T = (x: object) => ({ title: 'Kerja', description: '', who: null, start: null, due: null, priority: 1, after: [], quote: '', ...x })
+  const D: any = { note: 'Nota', decisions: ['Guna borang digital'], questions: ['Bila?'], tasks: [T({ title: 'Tempah dewan', who: me, start: day(1), due: day(3) }), T({ title: 'Hantar jemputan', who: 999999, start: day(5), due: day(4), after: [0, 0, 7] }), T({ title: 'Bertindih', start: day(2), due: day(6), after: [0] }), T({ title: 'Lama', due: '2001-01-01', priority: 9 }), T({ title: '  ' })] }
+  const was = app, ai = createAi(db, { key: '', fetch: F.fetch }); app = createApp(db, { mail, url: 'https://kerja.test', ai })
+  try {
+    // Tiada kunci: staff tidak nampak, dan tiada panggilan dibuat.
+    assert.equal((await admin('GET', '/me')).ai, false); await admin('POST', `/projects/${pr.id}/ai`, { mode: 'plan', text: 'sediakan event bulan depan' }, 400); await other('GET', '/ai', undefined, 403); await other('PUT', '/ai', { secret: 'sk-ant-rahsia12345' }, 403); await admin('PUT', '/ai', { secret: 'salah' }, 400); await admin('PUT', '/ai', { cap: 5 }, 400)
+    F.st.mode = 'key'; await admin('PUT', '/ai', { secret: 'sk-ant-rahsia12345' }, 400); F.st.mode = 'money'; await admin('PUT', '/ai', { secret: 'sk-ant-rahsia12345' }, 400); assert.equal((await admin('GET', '/ai')).own, false)
+    F.st.mode = 'ok'; await admin('PUT', '/ai', { secret: 'sk-ant-rahsia12345', model: 'opus', cap: 1 }); const c0 = await admin('GET', '/ai'); assert.equal(c0.tail, '2345'); assert.ok(!JSON.stringify(c0).includes('rahsia')); assert.equal((await other('GET', '/me')).ai, true)
+    // Draf: orang luar project, tarikh lama, turutan salah dan pautan bertindih dibersihkan.
+    await admin('POST', `/projects/${pr.id}/items`, { title: 'Kerja sedia ada AI' }); F.st.calls.length = 0; F.st.delay = 25
+    const { id } = await admin('POST', `/projects/${pr.id}/ai`, { mode: 'plan', text: 'sediakan event bulan depan' }); assert.equal((await admin('GET', `/projects/${pr.id}/ai`)).run, id); await admin('POST', `/projects/${pr.id}/ai`, { mode: 'plan', text: 'yang kedua serentak' }, 409); await ai.idle(); F.st.delay = 0
+    const b = F.st.calls[0]; assert.equal(b.model, 'claude-opus-5-6'); assert.equal(b.fallbacks, 'default'); assert.match(b.messages[0].content, /Kerja sedia ada AI/); assert.match(b.messages[0].content, new RegExp(`Today: \\w+ ${today()}`)); assert.match(F.st.urls[0], /^https:\/\/api\.anthropic\.com\//)
+    const r = await admin('GET', `/ai/runs/${id}`); assert.equal(r.state, 'done'); assert.equal(r.result.tasks.length, 4); assert.equal(r.result.tasks[0].who, me); assert.deepEqual([r.result.tasks[1].who, r.result.tasks[1].start, r.result.tasks[1].after], [null, day(4), [0]]); assert.deepEqual(r.result.tasks[2].after, []); assert.deepEqual([r.result.tasks[3].due, r.result.tasks[3].priority], [null, 3]); assert.equal(r.result.text, 'sediakan event bulan depan'); assert.ok(Math.abs(r.cost - .044) < 1e-9)
+    await other('GET', `/ai/runs/${id}`, undefined, 404); await outsider('GET', `/ai/runs/${id}`, undefined, 404)
+    const n = async () => (await admin('GET', `/projects/${pr.id}/items`)).length, n0 = await n(); assert.equal(n0, 1, 'draf tidak menambah apa-apa sendiri')
+    // Tambah: sekali sahaja, dengan pautan.
+    const items = [{ title: 'Tempah dewan', description: 'Untuk 80 orang', priority: 2, assignee_id: me, start_date: day(1), due_date: day(3) }, { title: 'Hantar jemputan', start_date: day(4), due_date: day(4), after: [0, 0, 1, 9] }]
+    await other('POST', `/projects/${pr.id}/items/bulk`, { items, run: id }, 409); const a = await admin('POST', `/projects/${pr.id}/items/bulk`, { items, run: id }); await admin('POST', `/projects/${pr.id}/items/bulk`, { items, run: id }, 409); assert.equal(await n(), n0 + 2)
+    const it = await admin('GET', `/items/${a.ids[0]}`); assert.deepEqual([it.description, it.priority], ['Untuk 80 orang', 2]); assert.deepEqual(await db.q('SELECT from_id,to_id FROM links WHERE to_id=ANY($1::int[])', [a.ids]), [{ from_id: a.ids[0], to_id: a.ids[1] }]); assert.equal((await admin('GET', `/projects/${pr.id}/ai`)).run, null)
+    const u = await admin('GET', '/ai'); assert.deepEqual([u.runs, u.made, u.people.length], [1, 2, 1])
+    // Ralat penyedia: jelas, kunci yang ditolak ditanda, dan bentuk yang salah dicuba sekali lagi sahaja.
+    const set = (m: Mode) => { F.st.mode = m }, go = async (m: Parameters<typeof set>[0], who = other, body: any = { mode: 'notes', text: 'Danial siapkan borang' }) => { set(m); F.st.calls.length = 0; const x = await who('POST', `/projects/${pr.id}/ai`, body); await ai.idle(); return who('GET', `/ai/runs/${x.id}`) }
+    const s1 = await go('schema-once'); assert.equal(s1.state, 'done'); assert.equal(F.st.calls.length, 2); for (const m of ['schema', 'junk'] as const) { assert.match((await go(m)).error, /tidak dapat/); assert.equal(F.st.calls.length, 2) }
+    assert.match((await go('refusal')).error, /menolak/); assert.equal(F.st.calls.length, 1); assert.match((await go('max')).error, /terlalu panjang/); await db.q('UPDATE ai_runs SET cost=0')
+    assert.match((await go('key')).error, /ditolak/); assert.match((await admin('GET', '/ai')).error, /ditolak/); assert.equal((await admin('GET', '/channels')).ai, 'bad'); assert.equal((await go('ok')).state, 'done'); assert.equal((await admin('GET', '/ai')).error, null)
+    // Dokumen: teksnya dibaca di server, dan hanya dari project yang sama.
+    const d = await admin('POST', `/projects/${pr.id}/docs`, { title: 'Minit AI' }), zz = await mk('umum', 'AIQ', 'org'); await db.q(`UPDATE docs SET text='Danial siapkan laporan' WHERE id=$1`, [d.id]); await go('ok', admin, { mode: 'notes', doc_id: d.id }); assert.match(F.st.calls[0].messages[0].content, /Danial siapkan laporan/); await admin('POST', `/projects/${zz.id}/ai`, { mode: 'notes', doc_id: d.id }, 404); await admin('POST', `/projects/${pr.id}/ai`, { mode: 'notes', text: 'x'.repeat(30_001) }, 400)
+    // Had bulanan, OpenRouter, dan suis tutup.
+    await db.q('UPDATE ai_runs SET cost=1 WHERE id=$1', [id]); await admin('POST', `/projects/${pr.id}/ai`, { mode: 'plan', text: 'sediakan event lagi' }, 400); await admin('PUT', '/ai', { cap: 50 }); await go('ok', admin, { mode: 'plan', text: 'sediakan event lagi' })
+    await admin('PUT', '/ai', { secret: 'sk-or-v1-abcdefgh', model: 'sonnet' }); await go('ok'); assert.match(F.st.urls.at(-1)!, /^https:\/\/openrouter\.ai\/api\//); assert.equal(F.st.calls[0].model, 'anthropic/claude-sonnet-5.6'); assert.equal(F.st.calls[0].fallbacks, undefined)
+    await admin('PUT', '/ai', { off: true }); assert.equal((await other('GET', '/me')).ai, false); await other('POST', `/projects/${pr.id}/ai`, { mode: 'plan', text: 'sediakan event lagi' }, 400); await admin('PUT', '/ai', { off: false }); await admin('DELETE', '/ai'); assert.equal((await admin('GET', '/ai')).on, false)
+  } finally { await ai.idle(); app = was; await db.q('DELETE FROM ai_config') }
 })

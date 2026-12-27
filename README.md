@@ -30,6 +30,8 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 | `SMTP_URL`, `MAIL_FROM`, `APP_URL` | Email. Ketiga-tiganya perlu diisi bersama |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Log masuk Google. Perlu `APP_URL`; redirect URI ialah `<APP_URL>/api/auth/google/callback` |
 | `SECRET_KEY` | Mengunci token WhatsApp dan Telegram serta password SMTP syarikat dalam database. Guna teks rawak yang panjang dan simpan salinannya: kalau ia hilang atau bertukar, semuanya perlu dimasukkan semula |
+| `AI_KEY` | Kunci AI untuk Pembantu AI (Claude Console atau OpenRouter). Tanpa ini, setiap syarikat sambung kunci sendiri |
+| `AI_MODEL`, `AI_LIMIT` | Model bagi `AI_KEY` (`opus`, `sonnet` atau `haiku`, asal `opus`) dan had US$ sebulan bagi setiap syarikat (asal 5) |
 | `ALLOW_PRIVATE_SMTP=1` | Benarkan syarikat guna server SMTP dalam rangkaian dalaman. Jangan hidupkan untuk SaaS |
 | `ALLOW_PRIVATE_WEBHOOKS=1` | Benarkan webhook ke `http://` dan rangkaian dalaman. Jangan hidupkan untuk SaaS |
 | `META_GRAPH_VERSION` | Versi Graph API Meta, asal `v26.0` |
@@ -112,6 +114,19 @@ Tab **Dokumen** dalam setiap project: minit mesyuarat, SOP, keputusan dan pandua
 - Disimpan sendiri semasa menaip. Setiap halaman menyimpan 60 versi terakhir. Simpanan orang yang sama dalam 15 minit dikira satu versi.
 - Gambar (PNG, JPG, GIF, WebP) dikira dalam ruang simpanan syarikat dan turut disemak untuk virus.
 - Halaman yang dipadam boleh dipulihkan selama 30 hari. Untuk PDF, guna **Cetak atau simpan PDF**.
+
+## Pembantu AI
+
+Tekan **Pembantu AI** dalam project (pada phone, dalam menu tiga titik), kemudian:
+
+- **Rancang kerja:** tulis "sediakan majlis bulan depan untuk 80 orang", dan dapat senarai kerja dengan tarikh, turutan dan orangnya. Hujung minggu serta cuti umum dielak.
+- **Minit mesyuarat:** tampal minit, atau pilih **Jadikan senarai kerja** dalam menu dokumen. Setiap kerja ditunjukkan bersama ayat asalnya.
+
+Draf disemak dahulu: tajuk, orang dan tarikh boleh diubah, dan kerja yang tidak perlu boleh dibuang. Tiada apa masuk ke project sebelum butang **Tambah** ditekan. Draf disimpan 7 hari dan hanya dilihat oleh pembuatnya.
+
+Admin sambung kunci di **Tetapan > Pembantu AI**, pilih model dan tetapkan had sebulan. Halaman itu juga menunjukkan kos setiap orang. Kos ialah anggaran daripada harga penyedia; bil sebenar datang daripada penyedia. Dalam ujian kami, satu draf berharga kira-kira US$0.03 hingga 0.06 (Opus), US$0.01 hingga 0.03 (Sonnet) dan di bawah US$0.002 (Haiku).
+
+Perkara yang dihantar kepada Claude: teks yang ditulis, nama ahli dan tajuk kerja project itu. Komen, fail dan project lain tidak dihantar. Claude Opus 5.6 memerlukan penyimpanan data 30 hari pada akaun Anthropic; akaun dengan zero data retention perlu memilih model lain. Dengan kunci Claude Console, permintaan yang ditolak oleh semakan keselamatan model dicuba semula pada model lain secara automatik.
 
 ## Kerja berulang
 

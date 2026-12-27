@@ -18,6 +18,7 @@ import { createScan, Down, VIRUS, type Scan } from './scan.ts'
 import { pullRoutes, type Pull } from './pull.ts'
 import { audit, auditRoutes, watch } from './audit.ts'
 import { backupRoutes } from './backup.ts'
+import { aiRoutes, createAi, type Ai } from './ai.ts'
 import { askTwo, NEED, setupPath, twoOn, twoPublic, twoRoutes } from './two.ts'
 import { GUEST, guestItems, guestPath, guestPeople, guestProject, guestRoutes, guestViews } from './guests.ts'
 import { feedPublic, feedRoutes } from './feed.ts'
@@ -265,7 +266,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { pull, mail, files = store(), scan = createScan(db, files, { addr: '' }), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }), push = createPush(db, { url }), billing = createBilling(db, { url }) }: { pull?: Pull; mail?: Mailer; files?: Store; scan?: Scan; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks; push?: Push; billing?: Billing } = {}) {
+export function createApp(db: DB, { pull, mail, files = store(), scan = createScan(db, files, { addr: '' }), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }), push = createPush(db, { url }), billing = createBilling(db, { url }), ai = createAi(db) }: { ai?: Ai; pull?: Pull; mail?: Mailer; files?: Store; scan?: Scan; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks; push?: Push; billing?: Billing } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   // API awam guna kunci sendiri dan tidak pernah membaca cookie, jadi ia berada di luar semakan CSRF.
@@ -364,9 +365,9 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   const { fresh, recent, enrol } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
-  twoRoutes(app, { db, fail, body, num, admin, limit, fresh, recent, enrol }); auditRoutes(app, { db, fail, admin }); backupRoutes(app, { db, fail, body, admin, limit, files })
+  twoRoutes(app, { db, fail, body, num, admin, limit, fresh, recent, enrol }); auditRoutes(app, { db, fail, admin }); backupRoutes(app, { db, fail, body, admin, limit, files }); aiRoutes(app, { db, ai, fail, body, num, admin, limit, project, people, calendar })
 
-  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, fresh: await isNew(db, u), owner: await isOwner(db, u), plan: u.guest ? null : await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), ai: !u.guest && u.role !== 'viewer' && await ai.ready(u.org_id), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, fresh: await isNew(db, u), owner: await isOwner(db, u), plan: u.guest ? null : await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
   app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
     const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
@@ -539,10 +540,16 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   })
   app.post('/api/projects/:id/items/bulk', async c => {
     const u = c.get('user'), p = await project(db, u, num(c), 'write')
-    const b = await body(c, z.object({ items: z.array(itemPatch.pick({ title: true, assignee_id: true, start_date: true, due_date: true }).required({ title: true })).min(1).max(200), link: z.boolean().default(false) }))
+    const b = await body(c, z.object({ items: z.array(itemPatch.pick({ title: true, description: true, priority: true, assignee_id: true, start_date: true, due_date: true }).required({ title: true }).extend({ after: z.array(z.number().int().min(0)).max(50).default([]) })).min(1).max(200), link: z.boolean().default(false), run: id.optional() }))
     if (p.archived) fail(400, 'Project ini sudah diarkibkan')
     const ids: number[] = []
-    await db.tx(async t => { const q = new Map(); for (const x of b.items) ids.push(await createItem(t, u, p, x, q)); if (b.link) for (let k = 1; k < ids.length; k++) { await t.q('INSERT INTO links VALUES($1,$2)', [ids[k - 1], ids[k]]) }; await notifyBatch(t, u, q) })
+    await db.tx(async t => {
+      // Draf AI hanya boleh ditambah sekali, walaupun butangnya ditekan dua kali atau dari dua tab.
+      if (b.run && !(await t.q('UPDATE ai_runs SET result=NULL,made=$4 WHERE id=$1 AND user_id=$2 AND project_id=$3 AND result IS NOT NULL RETURNING id', [b.run, u.id, p.id, b.items.length])).length) fail(409, 'Draf ini sudah ditambah atau sudah diganti')
+      const q = new Map(); for (const { after, ...x } of b.items) ids.push(await createItem(t, u, p, x, q))
+      // `after` hanya merujuk kerja yang lebih awal dalam senarai, jadi pautan tidak boleh berpusing.
+      for (const [k, x] of b.items.entries()) for (const a of new Set(x.after)) if (a < k) await t.q('INSERT INTO links VALUES($1,$2)', [ids[a], ids[k]])
+      if (b.link) for (let k = 1; k < ids.length; k++) { await t.q('INSERT INTO links VALUES($1,$2)', [ids[k - 1], ids[k]]) }; await notifyBatch(t, u, q) })
     return c.json({ ids })
   })
   repeatRoutes(app, { db, fail, body, num, project, item, itemPatch })

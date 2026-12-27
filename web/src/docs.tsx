@@ -6,10 +6,11 @@ import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
-import { ArrowLeft, Bold, Check, ChevronRight, CirclePlus, Clock, Code, Copy, CornerDownRight, FileText, History, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Minus, MoreHorizontal, Move, Pencil, Plus, Printer, Quote, Redo2, RotateCcw, Strikethrough, Table2, Trash2, Underline as UnderlineI, Undo2, Workflow } from 'lucide-react'
+import { ArrowLeft, Bold, Check, ChevronRight, CirclePlus, Clock, Code, Copy, CornerDownRight, FileText, History, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, Minus, MoreHorizontal, Move, Pencil, Plus, Printer, Quote, Redo2, RotateCcw, Strikethrough, Table2, Trash2, Underline as UnderlineI, Undo2, Workflow, Sparkles } from 'lucide-react'
 import { KITS, kit, safeHref, type Kit } from '../../shared/doc.ts'
 import { act, ago, api, me, qc, short, toast, useGet } from './lib.ts'
 import { ask, Menu, SheetFoot, type MenuItem } from './controls.tsx'
+import { aiSeen, AiSheet } from './ai.tsx'
 import { Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 import { fits, send } from './files.tsx'
 import { lang, T, TS } from './i18n.ts'
@@ -49,19 +50,19 @@ function Tree({ l, at, go }: { l: D[]; at?: number; go: (id: number) => void }) 
   return <nav aria-label={T('Halaman')}><ul className="dc-tree">{kids(null).map(d => node(d, 0))}</ul></nav>
 }
 function Page({ id, l, p, items, open, start, go, sub }: { id: number; l: D[]; p: any; items: any[]; open: (id: number) => void; start: boolean; go: (id: number | null, replace?: boolean) => void; sub: () => void }) {
-  const { data: d, error } = useGet(`/docs/${id}`, 30_000), [edit, setEdit] = useState<{ title: string; body: any; rev: number } | null>(null), [panel, setPanel] = useState<'past' | 'move' | null>(null), begun = useRef(false), [, nav] = useLocation()
+  const { data: d, error } = useGet(`/docs/${id}`, 30_000), [edit, setEdit] = useState<{ title: string; body: any; rev: number } | null>(null), [panel, setPanel] = useState<'past' | 'move' | 'ai' | null>(null), begun = useRef(false), [, nav] = useLocation()
   const claim = async (force = false) => { try { setEdit(await api('POST', `/docs/${id}/edit`, { force })) } catch (e: any) { if (e.status === 409 && !force) { if (await ask(TS(e.message), T('Ambil alih'), T('Perubahan yang belum disimpan pada skrin orang itu mungkin perlu disalin semula.'))) claim(true) } else toast(TS(e.message), true) } }
   useEffect(() => { if (start && d && !begun.current) { begun.current = true; claim() } }, [d])
   if (error) return <Problem e={error} />; if (!d) return <Loading />
   const trail: D[] = []; for (let x = l.find(y => y.id === d.parent_id); x && trail.length < 5; x = l.find(y => y.id === x!.parent_id)) trail.unshift(x)
-  const more: MenuItem[] = [...(d.can_write ? [{ label: T('Tambah halaman di bawah ini'), icon: <CornerDownRight />, on: sub }, { label: T('Pindah'), icon: <Move />, on: () => setPanel('move') }] : []), { label: T('Sejarah'), icon: <History />, on: () => setPanel('past') }, { label: T('Salin pautan'), icon: <Copy />, on: () => { navigator.clipboard.writeText(`${location.origin}/p/${p.id}/docs?h=${id}`).then(() => toast(T('Pautan disalin'))) } }, { label: T('Cetak atau simpan PDF'), icon: <Printer />, on: () => setTimeout(print, 100) },
+  const more: MenuItem[] = [...(p.can_write && !p.archived && aiSeen() ? [{ label: T('Jadikan senarai kerja'), icon: <Sparkles />, on: () => setPanel('ai') }] : []), ...(d.can_write ? [{ label: T('Tambah halaman di bawah ini'), icon: <CornerDownRight />, on: sub }, { label: T('Pindah'), icon: <Move />, on: () => setPanel('move') }] : []), { label: T('Sejarah'), icon: <History />, on: () => setPanel('past') }, { label: T('Salin pautan'), icon: <Copy />, on: () => { navigator.clipboard.writeText(`${location.origin}/p/${p.id}/docs?h=${id}`).then(() => toast(T('Pautan disalin'))) } }, { label: T('Cetak atau simpan PDF'), icon: <Printer />, on: () => setTimeout(print, 100) },
     ...(d.can_delete ? [{ label: T('Padam'), icon: <Trash2 />, red: true, on: async () => { if (await act('DELETE', `/docs/${id}`)) { go(null, true); toast(T('{0} dipadam', named(d)), false, async () => { if (await act('POST', `/docs/${id}/back`, {})) go(id) }) } } }] : [])]
   const click = (e: React.MouseEvent) => { const t = e.target as HTMLElement, k = t.closest<HTMLElement>('[data-open]'), a = t.closest<HTMLAnchorElement>('a[href]'); if (k) { e.preventDefault(); open(+k.dataset.open!) } else if (a && (!edit || e.ctrlKey || e.metaKey)) { e.preventDefault(); const h = a.getAttribute('href')!; if (!safeHref(h)) return; if (h.startsWith('/') || h.startsWith(location.origin + '/')) nav(h.replace(location.origin, '')); else window.open(h, '_blank', 'noopener,noreferrer') } }
   return <article className={'dc-page' + (edit ? ' editing' : '')} onClick={click}>
     <div className="dc-top"><button className="icon dc-back" aria-label={T('Semua halaman')} onClick={() => go(null)}><ArrowLeft /></button><nav aria-label={T('Laluan')}>{trail.map(x => <span key={x.id}><button className="link" onClick={() => go(x.id)}>{named(x)}</button><ChevronRight size={14} /></span>)}</nav>
       {!edit && <div className="acts">{d.can_write && <button className="btn" onClick={() => claim()}><Pencil size={17} />{T('Ubah')}</button>}<Menu className="icon" label={T('Pilihan halaman')} trigger={<MoreHorizontal />} items={more} /></div>}</div>
     {edit ? <Write key={edit.rev + ':' + id} d={d} p={p} from={edit} items={items} done={() => setEdit(null)} copied={x => { setEdit(null); go(x) }} /> : <>{d.editing && <p className="notice">{T('{0} sedang menyunting. Paparan ini dikemas kini setiap 30 saat.', d.editing)}</p>}<h1>{named(d)}</h1><p className="dc-by"><Face name={d.updated_name} id={d.updated_by} size={24} />{T('Diubah oleh {0}, {1}', d.updated_name ?? T('Akaun dipadam'), ago(d.updated_at))}</p><Read d={d} items={items} /></>}
-    {panel === 'past' && <Past d={d} items={items} onClose={() => setPanel(null)} />}{panel === 'move' && <Shift d={d} l={l} onClose={() => setPanel(null)} />}</article>
+    {panel === 'past' && <Past d={d} items={items} onClose={() => setPanel(null)} />}{panel === 'ai' && <AiSheet p={p} doc={{ id, title: named(d) }} onClose={() => setPanel(null)} />}{panel === 'move' && <Shift d={d} l={l} onClose={() => setPanel(null)} />}</article>
 }
 const useItems = (items: any[]) => { const r = useRef(items); r.current = items; return useRef(() => r.current).current }
 function Read({ d, items, still }: { d: any; items: any[]; still?: boolean }) {

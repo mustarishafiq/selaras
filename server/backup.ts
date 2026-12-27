@@ -49,7 +49,7 @@ export const DATA: Record<string, [string, string]> = {
   audit: ['id,user_id,who,kind,text,project_id,created_at', 'org_id=$1'], bills: ['ref,title,cycle,amount,state,created_at,paid_at,from_at,until_at', 'org_id=$1'],
 }
 // Jadual yang sengaja ditinggalkan: rahsia, sesi, barisan mesej, atau milik platform. Ujian gagal kalau jadual baru tiada dalam mana-mana senarai.
-export const LEFT = 'orgs users memberships api_keys billing feeds gateways hook_events hook_sends identities imports invites mail_config mods notifications org_log org_mods outbox passkeys plans push_keys push_outbox push_subs recovery repos resets rule_runs sessions tg_chats tg_config tg_links tg_outbox tickets timers trash view_pins wa_config wa_links wa_outbox webhooks'.split(' ')
+export const LEFT = 'ai_config ai_runs orgs users memberships api_keys billing feeds gateways hook_events hook_sends identities imports invites mail_config mods notifications org_log org_mods outbox passkeys plans push_keys push_outbox push_subs recovery repos resets rule_runs sessions tg_chats tg_config tg_links tg_outbox tickets timers trash view_pins wa_config wa_links wa_outbox webhooks'.split(' ')
 
 // Nama fail yang selamat di Windows, Mac dan Linux.
 const safe = (s: string, max = 80) => { const x = [...s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ')].slice(0, max).join('').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, ''); return !x ? '_' : /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x) ? '_' + x : x }

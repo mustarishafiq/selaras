@@ -39,7 +39,7 @@ export async function barred(db: DB, org: number, method: string, path: string) 
 const GATED: [Mod, RegExp, boolean][] = [
   ['time', /^\/api\/(time\/|(items|projects)\/\d+\/time$)/, true], ['time', /^\/api\/timer$/, false], ['report', /^\/api\/projects\/\d+\/(sprints\/\d+\/report|velocity)$/, true],
   ['release', /^\/api\/projects\/\d+\/releases(\/|$)/, false], ['repeat', /^\/api\/(projects\/\d+\/repeats|repeats\/)/, false], ['chat', /^\/api\/(wa|telegram|me\/phone|me\/telegram)(\/|$)/, false],
-  ['repo', /^\/api\/projects\/\d+\/repos(\/|$)/, false], ['api', /^\/api\/(webhooks|keys|org\/keys)(\/|$)/, false],
+  ['repo', /^\/api\/projects\/\d+\/repos(\/|$)/, false], ['api', /^\/api\/(webhooks|keys|org\/keys)(\/|$)/, false], ['ai', /^\/api\/(ai$|projects\/\d+\/ai$)/, false],
 ]
 export const hasMod = async (db: DB, org: number, m: Mod): Promise<boolean> => (await db.q('SELECT has_mod($1,$2) ok', [org, m]))[0]?.ok ?? false
 export const NOMOD = 'Modul ini berkunci. Naik taraf pelan atau langgan modul ini sahaja di Tetapan.'
