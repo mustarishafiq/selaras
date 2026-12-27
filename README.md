@@ -205,6 +205,8 @@ Link bayaran sendiri boleh disahkan dengan tangan, atau oleh sistem anda melalui
 
 Tandatangani dengan kunci dalam tetapan link itu, ikut format [Standard Webhooks](https://www.standardwebhooks.com) (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
 
+Tab **Pelanggan** menyenaraikan semua syarikat dengan pelan, bilangan ahli dan ruang fail. Dari situ pemilik boleh melanjutkan tempoh, menukar pelan, memberi guna tanpa had, atau menggantung akaun. Syarikat yang digantung tidak boleh dibuka oleh ahlinya, API serta alert berhenti, dan data kekal. Pemilik tidak nampak project atau kerja syarikat lain, dan setiap tindakan direkod.
+
 ## Akses
 
 - Project private hanya boleh dilihat admin syarikat, ketua project dan orang terpilih.

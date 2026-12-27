@@ -176,7 +176,13 @@ INSERT INTO mods(key,month,year) VALUES('time',1900,19000),('report',1500,15000)
 CREATE TABLE IF NOT EXISTS org_mods(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, mod text NOT NULL REFERENCES mods, until timestamptz NOT NULL, rate float8 NOT NULL DEFAULT 0, PRIMARY KEY(org_id,mod));
 ALTER TABLE bills ALTER COLUMN plan_id DROP NOT NULL;
 ALTER TABLE bills ADD COLUMN IF NOT EXISTS mods jsonb NOT NULL DEFAULT '{}';
-CREATE OR REPLACE FUNCTION has_mod(o int, m text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT NOT b.enabled OR g.plan_exempt OR m=ANY(p.mods) OR EXISTS(SELECT 1 FROM org_mods x WHERE x.org_id=g.id AND x.mod=m AND x.until>now()-interval '7 days') FROM orgs g CROSS JOIN billing b LEFT JOIN plans p ON CASE WHEN g.plan_until>now()-interval '7 days' THEN p.id=g.plan_id ELSE p.free END WHERE g.id=o $f$;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS held_at timestamptz;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS held_why text NOT NULL DEFAULT '';
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS seen_at timestamptz;
+UPDATE orgs o SET seen_at=(SELECT max(a.created_at) FROM activity a JOIN items i ON i.id=a.item_id JOIN projects p ON p.id=i.project_id WHERE p.org_id=o.id) WHERE seen_at IS NULL;
+CREATE TABLE IF NOT EXISTS org_log(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, who text NOT NULL, kind text NOT NULL, data jsonb NOT NULL DEFAULT '{}', at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS org_log_org ON org_log(org_id);
+CREATE OR REPLACE FUNCTION has_mod(o int, m text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT g.held_at IS NULL AND (NOT b.enabled OR g.plan_exempt OR m=ANY(p.mods) OR EXISTS(SELECT 1 FROM org_mods x WHERE x.org_id=g.id AND x.mod=m AND x.until>now()-interval '7 days')) FROM orgs g CROSS JOIN billing b LEFT JOIN plans p ON CASE WHEN g.plan_until>now()-interval '7 days' THEN p.id=g.plan_id ELSE p.free END WHERE g.id=o $f$;
 CREATE INDEX IF NOT EXISTS bills_org ON bills(org_id,id DESC);
 CREATE INDEX IF NOT EXISTS bills_wait ON bills(state,id DESC) WHERE state IN('open','review');
 CREATE INDEX IF NOT EXISTS bills_gate ON bills(gateway,gateway_ref);

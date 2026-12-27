@@ -14,6 +14,7 @@ import { createPush, pushRoutes, type Push } from './push.ts'
 import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { HELD, heldPath } from './orgs.ts'
 import { barred, billingRoutes, createBilling, FULL, isOwner, LOCKED, NOMOD, payPublic, shut, standing, type Billing } from './billing.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
 import { repoRoutes } from './repos.ts'
@@ -351,10 +352,10 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const waKit = { db, wa, fail, body, limit }; waPublic(app, waKit)
   app.use('/api/*', async (c, next) => {
     const t = getCookie(c, 'sid')
-    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
+    const [u] = t ? await db.q(`SELECT u.id,u.name,u.email,u.lang,u.mail,u.theme,m.role,o.id org_id,o.name org_name,CASE WHEN o.held_at IS NOT NULL THEN o.held_why END held,o.seen_at IS NULL OR o.seen_at<now()-interval '1 hour' quiet,s.expires_at<now()+interval '23 days' aging FROM sessions s JOIN users u ON u.id=s.user_id JOIN orgs o ON o.id=s.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha(t)]) : []
     if (!u) fail(401, 'Sila log masuk')
     if (u.aging) { await db.q(`UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1`, [sha(t!)]); keep(c, t!) }
-    delete u.aging; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); c.set('user', u); await next()
+    delete u.aging; if (u.held !== null && !heldPath(c.req.method, c.req.path)) fail(403, HELD); if (u.quiet && u.held === null) await db.q('UPDATE orgs SET seen_at=now() WHERE id=$1', [u.org_id]); delete u.quiet; if (await barred(db, u.org_id, c.req.method, c.req.path)) fail(403, LOCKED); if (await shut(db, u.org_id, c.req.method, c.req.path)) fail(403, NOMOD); c.set('user', u); await next()
   })
   const { fresh, recent } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }

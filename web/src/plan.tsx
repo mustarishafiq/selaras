@@ -13,7 +13,7 @@ import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 export const WAY: Record<string, string> = { billplz: 'Billplz', bayarcash: 'Bayarcash', senangpay: 'senangPay', securepay: 'SecurePay', bank: T('Pindahan bank'), link: T('Link bayaran') }
 export const WayIcon = ({ k }: { k: string }) => k === 'bank' ? <Landmark /> : k === 'link' ? <Link2 /> : <CreditCard />
 export const day = (d: any) => new Date(d).toLocaleDateString(lang === 'en' ? 'en-MY' : 'ms-MY', { day: 'numeric', month: 'long', year: 'numeric' })
-const size = (b: number) => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.ceil(b / 1048576)} MB`
+export const size = (b: number) => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.ceil(b / 1048576)} MB`
 const ST: Record<string, [string, string]> = { paid: ['ok', T('Dibayar')], review: ['wait', T('Sedang disahkan')], rejected: ['bad', T('Tidak disahkan')], open: ['off', T('Belum dibayar')], expired: ['off', T('Luput')] }
 export const BillState = ({ s }: { s: string }) => <span className={`pl-s ${ST[s][0]}`}>{ST[s][1]}</span>
 // Setiap petak ialah satu tempat duduk, supaya beza antara pelan boleh dilihat tanpa membaca.

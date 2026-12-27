@@ -21,6 +21,7 @@ import { Offline, openPhone, Strips } from './phone.tsx'
 import { PlanStrip, Receipt } from './plan.tsx'
 import { badge, installed, resume, start } from './push.ts'
 import { TimerBar } from './time.tsx'
+import { Held } from './held.tsx'
 import { LockDot } from './lock.tsx'
 
 const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.HolidayPage }))), Account = lazy(() => import('./account.tsx').then(m => ({ default: m.Account }))), Reset = lazy(() => import('./account.tsx').then(m => ({ default: m.Reset })))
@@ -42,7 +43,7 @@ function App() {
   if (path === '/daftar') return <Join />
   if (error?.status === 401) return <Auth />
   if (error && !u) return error.status === 0 || error.status >= 502 ? <Offline /> : <Problem e={error} />
-  return u ? <Shell u={u} /> : <Loading />
+  return u ? u.held != null ? <Held u={u} /> : <Shell u={u} /> : <Loading />
 }
 function Shell({ u }: { u: any }) {
   const [path, go] = useLocation(), search = useSearch(), sp = new URLSearchParams(search), kid = Number(sp.get('kerja')) || null

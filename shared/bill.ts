@@ -15,6 +15,8 @@ export function addMonths(at: number, n: number) {
   d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime()
 }
 export const stateOf = (until: number | null, now: number): 'free' | 'ok' | 'grace' | 'ended' => until === null ? 'free' : now < until ? 'ok' : now < until + GRACE * DAY ? 'grace' : 'ended'
+// Hari percuma daripada pemilik platform. Nilai yang sudah dibayar kekal sama, cuma tersebar pada lebih banyak hari.
+export const extend = (s: { until: number | null; rate: number }, days: number, now: number) => { const old = Math.max(now, s.until ?? now), until = old + days * DAY; return { until, rate: until > now ? (old - now) * s.rate / (until - now) : 0 } }
 // Bila langganan modul bermula: terus, selepas tempoh percuma tamat, atau null kalau pelan berbayar sudah merangkuminya.
 export const modStart = (p: { mods: string[]; state: string; until: number | null; rate: number }, m: string, now: number) => !p.mods.includes(m) || p.state === 'grace' ? now : p.state === 'ok' && p.rate === 0 ? p.until! : null
 // `credit` ialah baki modul yang kini termasuk dalam pelan baru.

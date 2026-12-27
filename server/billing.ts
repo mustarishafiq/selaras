@@ -8,6 +8,7 @@ import { ORG_GB } from './files.ts'
 import { GATES, type Call, type Kind, type Said } from './gateways.ts'
 import { lock, unlock, WaError } from './wa.ts'
 import { newSecret } from './webhooks.ts'
+import { orgRoutes } from './orgs.ts'
 import { GRACE, MOD_NAME, MODS, modStart, nextTerm, price, rm, stateOf, type Mod } from '../shared/bill.ts'
 
 const KINDS: Kind[] = ['billplz', 'bayarcash', 'senangpay', 'securepay', 'bank', 'link'], ms = (d: any) => d ? new Date(d).getTime() : null
@@ -44,7 +45,7 @@ export const hasMod = async (db: DB, org: number, m: Mod): Promise<boolean> => (
 export const NOMOD = 'Modul ini berkunci. Naik taraf pelan atau langgan modul ini sahaja di Tetapan.'
 export async function shut(db: DB, org: number, method: string, path: string) { const g = method === 'DELETE' ? null : GATED.find(([, re, reads]) => re.test(path) && (reads || !['GET', 'HEAD'].includes(method))); return !!g && !await hasMod(db, org, g[0]) }
 
-const tell = (t: DB, org: number, text: string, dedupe: string, link = '/syarikat/pelan') => t.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) SELECT org_id,user_id,'bill',$2,$3,$4||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' ON CONFLICT(dedupe) DO NOTHING`, [org, text, link, dedupe])
+export const tell = (t: DB, org: number, text: string, dedupe: string, link = '/syarikat/pelan') => t.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) SELECT org_id,user_id,'bill',$2,$3,$4||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' ON CONFLICT(dedupe) DO NOTHING`, [org, text, link, dedupe])
 
 // Satu-satunya tempat bil menjadi "dibayar". Selamat dipanggil berulang kali oleh callback, semakan dan pemilik.
 export async function settle(db: DB, id: number, paidRef: string | null, by: number | null = null, amount: number | null = null) {
@@ -104,12 +105,12 @@ export function createBilling(db: DB, { url = process.env.APP_URL ?? '', call = 
       for (const b of await db.q(`SELECT id FROM bills WHERE state='open' AND gateway_ref IS NOT NULL AND created_at BETWEEN now()-interval '2 days' AND now()-interval '3 minutes' AND (checked_at IS NULL OR checked_at<now()-CASE WHEN created_at>now()-interval '1 hour' THEN interval '5 minutes' ELSE interval '2 hours' END) ORDER BY checked_at NULLS FIRST LIMIT 40`)) await look(b.id, 200)
       await db.q(`UPDATE bills SET state='expired' WHERE state='open' AND created_at<now()-interval '7 days'`)
       if (!(await db.q('SELECT enabled FROM billing'))[0].enabled) return
-      const say = async (when: string, text: string, key: string) => { for (const o of await db.q(`SELECT o.id,o.plan_until,p.name FROM orgs o JOIN plans p ON p.id=o.plan_id WHERE NOT o.plan_exempt AND ${when}`)) await tell(db, o.id, text.replace('{p}', o.name), `bill-${key}:${o.id}:${new Date(o.plan_until).getTime()}`) }
+      const say = async (when: string, text: string, key: string) => { for (const o of await db.q(`SELECT o.id,o.plan_until,p.name FROM orgs o JOIN plans p ON p.id=o.plan_id WHERE NOT o.plan_exempt AND o.held_at IS NULL AND ${when}`)) await tell(db, o.id, text.replace('{p}', o.name), `bill-${key}:${o.id}:${new Date(o.plan_until).getTime()}`) }
       await say(`o.plan_until>now()+interval '36 hours' AND o.plan_until<now()+interval '7 days'`, 'Pelan {p} akan tamat dalam 7 hari', 'week')
       await say(`o.plan_until>now() AND o.plan_until<=now()+interval '36 hours'`, 'Pelan {p} akan tamat esok', 'day')
       await say(`o.plan_until<=now() AND o.plan_until>now()-interval '${GRACE} days'`, `Pelan {p} sudah tamat. Sambung dalam ${GRACE} hari supaya kerja team tidak terganggu`, 'grace')
       await say(`o.plan_until<=now()-interval '${GRACE} days' AND o.plan_until>now()-interval '60 days'`, 'Pelan {p} sudah tamat dan syarikat kini guna pelan percuma', 'end')
-      const sayMod = async (when: string, text: string, key: string) => { for (const x of await db.q(`SELECT m.* FROM org_mods m JOIN orgs o ON o.id=m.org_id WHERE NOT o.plan_exempt AND ${when}`)) await tell(db, x.org_id, text.replace('{p}', MOD_NAME[x.mod as Mod]), `mod-${key}:${x.org_id}:${x.mod}:${new Date(x.until).getTime()}`) }
+      const sayMod = async (when: string, text: string, key: string) => { for (const x of await db.q(`SELECT m.* FROM org_mods m JOIN orgs o ON o.id=m.org_id WHERE NOT o.plan_exempt AND o.held_at IS NULL AND NOT EXISTS(SELECT 1 FROM plans p WHERE p.id=o.plan_id AND o.plan_until>now() AND m.mod=ANY(p.mods)) AND ${when}`)) await tell(db, x.org_id, text.replace('{p}', MOD_NAME[x.mod as Mod]), `mod-${key}:${x.org_id}:${x.mod}:${new Date(x.until).getTime()}`) }
       await sayMod(`m.until>now()+interval '36 hours' AND m.until<now()+interval '7 days'`, 'Modul {p} akan tamat dalam 7 hari', 'week')
       await sayMod(`m.until>now() AND m.until<=now()+interval '36 hours'`, 'Modul {p} akan tamat esok', 'day')
       await sayMod(`m.until<=now() AND m.until>now()-interval '${GRACE} days'`, `Modul {p} sudah tamat. Sambung dalam ${GRACE} hari sebelum ia dikunci`, 'grace')
@@ -205,6 +206,7 @@ export function billingRoutes(app: Hono<any>, bl: Billing, { fail, body, num, ad
       wait: await db.q(`SELECT ${BILL},o.name org_name FROM bills b JOIN orgs o ON o.id=b.org_id WHERE b.state='review' ORDER BY b.id`), recent: await db.q(`SELECT ${BILL},o.name org_name FROM bills b JOIN orgs o ON o.id=b.org_id WHERE b.state IN('paid','rejected') ORDER BY coalesce(b.paid_at,b.created_at) DESC LIMIT 50`),
       month: (await db.q(`SELECT to_char(m,'YYYY-MM') m,(SELECT coalesce(sum(amount),0)::int FROM bills WHERE state='paid' AND NOT sandbox AND paid_at>=m AND paid_at<m+interval '1 month') total FROM generate_series(date_trunc('month',now())-interval '5 months',date_trunc('month',now()),interval '1 month') m ORDER BY 1`)) })
   })
+  orgRoutes(app, db, { fail, body, num, own })
   app.patch('/api/platform', async c => {
     const u = await own(c), b = await body(c, z.object({ enabled: z.boolean(), seller: str(500), exempt: z.boolean() }).partial())
     await db.tx(async t => {

@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { openapi, PAGE, PRIO, RATE } from '../shared/api.ts'
 import { SERVER, serverText, translate, type Lang } from '../shared/i18n.ts'
 import type { Core, User } from './app.ts'
+import { HELD } from './orgs.ts'
 import { barred, hasMod, LOCKED, NOMOD } from './billing.ts'
 import type { DB } from './db.ts'
 
@@ -42,9 +43,10 @@ export function apiV1({ db, url = '', visible, core, itemPatch }: { db: DB; url?
   app.use(bodyLimit({ maxSize: 1048576, onError: () => fail(413, 'Permintaan terlalu besar') }))
   app.use(async (c, next) => {
     const t = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1]; if (!t) fail(401, 'Kunci API diperlukan dalam header Authorization')
-    const [k] = await db.q(`SELECT k.id key_id,k.can_write,k.expires_at<now() old,k.used_at IS NULL OR k.used_at<now()-interval '1 minute' stale,o.api_who,u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM api_keys k JOIN users u ON u.id=k.user_id JOIN orgs o ON o.id=k.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE k.hash=$1`, [sha(t!)])
+    const [k] = await db.q(`SELECT k.id key_id,k.can_write,k.expires_at<now() old,k.used_at IS NULL OR k.used_at<now()-interval '1 minute' stale,o.api_who,o.held_at,u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM api_keys k JOIN users u ON u.id=k.user_id JOIN orgs o ON o.id=k.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE k.hash=$1`, [sha(t!)])
     if (!k) fail(401, 'Kunci API tidak sah atau sudah dibuang'); if (k.old) fail(401, 'Kunci API ini sudah tamat tempoh')
     c.set('lang', k.lang === 'ms' ? 'ms' : 'en')
+    if (k.held_at) fail(403, HELD)
     if (k.api_who === 'off' || (k.api_who === 'admin' && k.role !== 'admin')) fail(403, 'Admin syarikat telah menutup akses API untuk anda')
     const now = Date.now(), r = rate.get(k.key_id); if (rate.size > 5000) for (const [a, b] of rate) if (now - b.at > 6e4) rate.delete(a)
     if (!r || now - r.at > 6e4) rate.set(k.key_id, { n: 1, at: now }); else if (++r.n > RATE) { c.header('Retry-After', String(Math.ceil((r.at + 6e4 - now) / 1000))); return c.json({ error: serverText(say(c), 'Terlalu banyak permintaan. Cuba semula sebentar lagi.') }, 429) }

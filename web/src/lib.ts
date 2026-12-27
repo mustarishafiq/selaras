@@ -6,6 +6,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   try { r = await fetch('/api' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }) }
   catch { throw Object.assign(new Error(T('Tiada sambungan ke server. Semak internet anda.')), { status: 0 }) }
   const j = await r.json().catch(() => ({ error: T('Server tidak menjawab dengan betul') }))
+  if (r.status === 403 && j.error === 'Akaun syarikat ini digantung') qc.invalidateQueries({ queryKey: ['/me'] })
   if (!r.ok) throw Object.assign(new Error(j.error ?? T('Ada masalah')), { status: r.status })
   return j
 }

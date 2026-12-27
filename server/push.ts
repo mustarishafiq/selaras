@@ -48,7 +48,7 @@ export function createPush(db: DB, { url: base = process.env.APP_URL ?? '', call
   async function collect(now: Date) {
     if (quiet(now)) return
     const at = now.toISOString(), live = `EXISTS(SELECT 1 FROM push_subs s JOIN sessions e ON e.token_hash=s.session_hash AND e.expires_at>now() WHERE s.user_id=n.user_id AND s.created_at<n.created_at)`
-    const due = `n.push_at IS NULL AND n.read_at IS NULL AND n.created_at>$1::timestamptz-interval '24 hours' AND (u.push='all' OR (u.push='important' AND n.kind=ANY($2::text[]))) AND ${live}`
+    const due = `n.push_at IS NULL AND (n.kind='bill' OR EXISTS(SELECT 1 FROM orgs h WHERE h.id=n.org_id AND h.held_at IS NULL)) AND n.read_at IS NULL AND n.created_at>$1::timestamptz-interval '24 hours' AND (u.push='all' OR (u.push='important' AND n.kind=ANY($2::text[]))) AND ${live}`
     const groups = await db.q(`SELECT u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM notifications n JOIN users u ON u.id=n.user_id JOIN orgs o ON o.id=n.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id
       WHERE ${due} AND (u.push_at IS NULL OR u.push_at<=$1::timestamptz-interval '${GAP} seconds') GROUP BY u.id,m.role,o.id HAVING min(n.created_at)<=$1::timestamptz-interval '${WAIT} seconds'`, [at, URGENT])
     for (const u of groups as any[]) await db.tx(async t => {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addMonths, modStart, nextTerm, stateOf } from '../shared/bill.ts'
+import { addMonths, extend, modStart, nextTerm, stateOf } from '../shared/bill.ts'
 import { billplzSign, byName, dokuSign, GATES, sen } from '../server/gateways.ts'
 import { signed } from '../server/webhooks.ts'
 
@@ -20,6 +20,7 @@ test('Tempoh pelan: sambung, tukar dan tamat', () => {
   // Baki modul yang kini termasuk dalam pelan turut menjadi hari tambahan, termasuk semasa menyambung pelan yang sama.
   assert.equal(nextTerm({ plan_id: null, until: null, rate: 0 }, 3, 62000, 'month', now, 20000).extra, 10); assert.equal(nextTerm({ plan_id: 3, until: at('2027-03-20'), rate: 2000 }, 3, 62000, 'month', now, 20000).extra, 10)
   const pl = { mods: ['time'], state: 'ok', until: at('2027-03-20'), rate: 100 }; assert.equal(modStart(pl, 'time', now), null); assert.equal(modStart(pl, 'api', now), now); assert.equal(modStart({ ...pl, rate: 0 }, 'time', now), pl.until)
+  const ex = extend({ until: now + 10 * 864e5, rate: 200 }, 10, now); assert.equal(ex.until, now + 20 * 864e5); assert.equal(ex.rate, 100); assert.deepEqual(extend({ until: now - 5 * 864e5, rate: 200 }, 7, now), { until: now + 7 * 864e5, rate: 0 })
   assert.deepEqual([null, now + 1, now - 1, now - 8 * 864e5].map(u => stateOf(u, now)), ['free', 'ok', 'grace', 'ended'])
 })
 test('Tandatangan gateway sama dengan contoh rasmi', () => {
