@@ -5,6 +5,7 @@ import { createScan } from '../server/scan.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runTimed } from '../server/rules.ts'
+import { sweepDocs } from '../server/docs.ts'
 import { runRepeats } from '../server/repeats.ts'
 import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
@@ -843,4 +844,35 @@ test('automation ikut masa: sekali bagi setiap tarikh, dan alert pukal dikira', 
   await admin('PATCH', `/items/${a.id}`, { due_date: addDays(t, 1) }); await runTimed(db); assert.equal((await auto(st)).length, 3, 'tarikh baru, kiraan baru')
   await admin('POST', `/projects/${p.id}/rules`, { ...RULE, acts: [{ kind: 'notify', who: [stId], text: 'Mula' }] })
   await admin('POST', `/projects/${p.id}/items/bulk`, { items: Array.from({ length: 6 }, (_, n) => ({ title: 'P' + n })), link: false }); const l = (await auto(st)).slice(0, 4).map((n: any) => n.text); assert.equal((await auto(st)).length, 7); assert.ok(l.includes('3 lagi kerja daripada automation'), l.join())
+})
+
+test('dokumen: akses, giliran menyunting, konflik, versi, susunan, gambar dan kerja yang disebut', async () => {
+  await joinOrg('dok@x.test'); await joinOrg('dokv@x.test'); const M = await cookieOf('dok@x.test'), V = await cookieOf('dokv@x.test'), vid = (await db.q("SELECT id FROM users WHERE email='dokv@x.test'"))[0].id; await db.q("UPDATE memberships SET role='viewer' WHERE user_id=$1", [vid])
+  const as = async (c: string, m: string, p: string, b?: any, want = 200) => { const r = await raw(c, m, p, b && JSON.stringify(b)); const j: any = await r.json(); assert.equal(r.status, want, `${m} ${p} ${JSON.stringify(j)}`); return j }
+  const p = await mk('umum', 'DOK'), T = (...content: any[]) => ({ type: 'doc', content }), P = (text: string, marks?: any[]) => ({ type: 'paragraph', content: [{ type: 'text', text, ...(marks && { marks }) }] }); assert.ok(p.modules.includes('docs'))
+  const i = await admin('POST', `/projects/${p.id}/items`, { title: 'Hantar borang' }), D = `/projects/${p.id}/docs`
+  const { id: a } = await admin('POST', D, { title: 'SOP Cuti', body: T(P('Isi 100% penting'), { type: 'paragraph', content: [{ type: 'kerja', attrs: { id: i.id, code: i.code, title: i.title } }] }) }), { id: b } = await admin('POST', D, { title: 'B', parent_id: a })
+  await outsider('GET', `/docs/${a}`, undefined, 404); await outsider('GET', D, undefined, 404); await as(V, 'GET', `/docs/${a}`); await as(V, 'POST', D, { title: 'x' }, 403); await as(V, 'POST', `/docs/${a}/edit`, {}, 403); await as(V, 'PATCH', `/docs/${a}`, { rev: 1, title: 'x' }, 403)
+  assert.deepEqual((await admin('GET', `/items/${i.id}`)).docs, [{ id: a, title: 'SOP Cuti' }]); assert.equal((await admin('GET', '/docs?q=100%25%20pen')).length, 1); assert.equal((await admin('GET', '/docs?q=sop%25')).length, 0); assert.equal((await outsider('GET', '/docs?q=penting')).length, 0)
+  // Isi yang tidak dikenali atau berbahaya ditolak; pautan skrip dibuang.
+  for (const bad of [{ type: 'paragraph' }, T({ type: 'script' }), T({ type: 'image', attrs: { src: 'https://jahat.test/x.png' } }), T({ type: 'heading', attrs: { level: 9 } }), T({ type: 'image', attrs: { src: '/api/files/999999' } })]) await admin('PATCH', `/docs/${b}`, { rev: 1, body: bad }, 400)
+  await admin('PATCH', `/docs/${b}`, { rev: 1, body: T(P('klik', [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }]), P('ok', [{ type: 'link', attrs: { href: 'https://a.test', onclick: 'x' } }])) })
+  const l = (await admin('GET', `/docs/${b}`)).body.content; assert.deepEqual(l[0].content[0].marks, []); assert.deepEqual(l[1].content[0].marks, [{ type: 'link', attrs: { href: 'https://a.test' } }])
+  // Seorang menyunting pada satu masa.
+  let r = (await admin('POST', `/docs/${a}/edit`, {})).rev; await as(M, 'POST', `/docs/${a}/edit`, {}, 409); await as(M, 'PATCH', `/docs/${a}`, { rev: r, title: 'x' }, 409); assert.equal((await as(M, 'GET', `/docs/${a}`)).editing, 'Admin')
+  await as(M, 'POST', `/docs/${a}/edit`, { force: true }); r = (await as(M, 'PATCH', `/docs/${a}`, { rev: r, title: 'SOP Cuti baru' })).rev; await admin('PATCH', `/docs/${a}`, { rev: r, title: 'y' }, 409); await as(M, 'POST', `/docs/${a}/done`); await admin('PATCH', `/docs/${a}`, { rev: r - 1, title: 'y' }, 409)
+  r = (await admin('PATCH', `/docs/${a}`, { rev: r, body: T(P('dua')) })).rev; r = (await admin('PATCH', `/docs/${a}`, { rev: r, body: T(P('tiga')) })).rev
+  const v = await as(V, 'GET', `/docs/${a}/versions`); assert.deepEqual(v.map((x: any) => x.title), ['SOP Cuti baru', 'SOP Cuti baru', 'SOP Cuti']); await as(V, 'POST', `/docs/${a}/restore`, { version: v[2].id }, 403); await admin('POST', `/docs/${a}/restore`, { version: v[2].id })
+  assert.equal((await admin('GET', `/docs/${a}`)).title, 'SOP Cuti'); assert.equal((await admin('GET', `/docs/${a}/versions`)).length, 4); await admin('GET', `/docs/${b}/versions/${v[2].id}`, undefined, 404)
+  // Susunan: paling banyak 4 aras, tiada pusingan.
+  const { id: c } = await admin('POST', D, { title: 'C', parent_id: b }), { id: d } = await admin('POST', D, { title: 'D', parent_id: c }); await admin('POST', D, { title: 'E', parent_id: d }, 400); await admin('POST', `/docs/${a}/move`, { parent_id: c, after: null }, 400)
+  const { id: e } = await admin('POST', D, { title: 'E' }); await admin('POST', `/docs/${a}/move`, { parent_id: e, after: null }, 400); await admin('POST', `/docs/${e}/move`, { parent_id: null, after: null }); assert.deepEqual((await admin('GET', D)).filter((x: any) => !x.parent_id).map((x: any) => x.id), [e, a])
+  // Gambar ikut akses halaman dan dikira dalam ruang simpanan.
+  const up = (id: number, name: string, ck: string) => app.request(`/api/docs/${id}/files?name=${name}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', cookie: ck, origin: 'http://localhost' }, body: 'gambar' })
+  assert.equal((await up(a, 'x.pdf', M)).status, 400); assert.equal((await up(a, 'x.png', V)).status, 403); const f: any = await (await up(a, 'x.png', M)).json(); assert.equal((await raw(V, 'GET', `/files/${f.id}`)).status, 200); await outsider('GET', `/files/${f.id}`, undefined, 404)
+  await admin('PATCH', `/docs/${c}`, { rev: 1, body: T({ type: 'image', attrs: { src: `/api/files/${f.id}`, alt: 'x' } }) }); const p2 = await mk('umum', 'DOL'), { id: z } = await admin('POST', `/projects/${p2.id}/docs`, { title: 'Z' }); await admin('PATCH', `/docs/${z}`, { rev: 1, body: T({ type: 'image', attrs: { src: `/api/files/${f.id}` } }) }, 400); await admin('POST', `/docs/${z}/move`, { parent_id: a, after: null }, 400)
+  // Padam: anak naik satu aras, boleh dipulihkan, dan hilang terus selepas 30 hari.
+  await as(M, 'DELETE', `/docs/${b}`, undefined, 403); await admin('DELETE', `/docs/${b}`); await admin('GET', `/docs/${b}`, undefined, 404); assert.equal((await admin('GET', D)).find((x: any) => x.id === c).parent_id, a); assert.equal((await admin('GET', `${D}/gone`)).length, 1); await admin('POST', `/docs/${b}/back`, {}); await admin('GET', `/docs/${b}`)
+  await admin('DELETE', `/docs/${a}`); await db.q("UPDATE docs SET gone_at=now()-interval '31 days' WHERE id=$1", [a]); await sweepDocs(db); assert.equal((await db.q('SELECT 1 FROM files WHERE id=$1', [f.id])).length, 0); await admin('POST', `/docs/${a}/back`, {}, 404)
+  await admin('PATCH', `/projects/${p.id}`, { archived: true }); await admin('PATCH', `/docs/${c}`, { rev: 2, title: 'x' }, 400)
 })

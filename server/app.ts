@@ -15,6 +15,7 @@ import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createScan, Down, VIRUS, type Scan } from './scan.ts'
+import { docRoutes } from './docs.ts'
 import { boardRoutes } from './boards.ts'
 import { guideRoutes, isNew } from './guide.ts'
 import { HELD, heldPath } from './orgs.ts'
@@ -622,6 +623,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
       times: await db.q('SELECT w.id,w.user_id,w.day,w.mins,w.note,u.name FROM worklogs w LEFT JOIN users u ON u.id=w.user_id WHERE w.item_id=$1 ORDER BY w.day DESC,w.id DESC', [i.id]),
       files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.scan,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
       dev: await db.q(`SELECT x.id,x.kind,x.ref,x.title,x.url,x.state,x.author,x.at,r.kind host,r.name repo FROM code_refs x JOIN repos r ON r.id=x.repo_id WHERE x.item_id=$1 ORDER BY x.at DESC,x.id DESC LIMIT 100`, [i.id]),
+      docs: await db.q(`SELECT d.id,d.title FROM docs d JOIN projects p ON p.id=d.project_id WHERE d.project_id=$1 AND p.modules ? 'docs' AND d.items @> ARRAY[$2::int] AND d.gone_at IS NULL ORDER BY d.updated_at DESC LIMIT 10`, [i.project_id, i.id]),
       following: (await db.q('SELECT 1 FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id])).length > 0 })
   })
   app.patch('/api/items/:id', async c => {
@@ -639,13 +641,14 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
   app.post('/api/items/:id/follow', async c => { const u = c.get('user'), i = await item(db, u, num(c)), b = await body(c, z.object({ on: z.boolean() })); if (b.on) await follow(db, i.id, u.id); else await db.q('DELETE FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id]); return c.json({ ok: true }) })
   // Fail ikut akses kerja. Pemohon borang juga boleh tambah fail pada permohonannya yang belum selesai, dan lihat fail miliknya sahaja.
   const OWN = `SELECT i.id,i.done_at,i.project_id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.id=$1 AND p.org_id=$2 AND p.intake AND i.reporter_id=$3`
-  app.post('/api/items/:id/files', async c => {
-    const u = c.get('user'), iid = num(c), nm = cleanName(c.req.query('name') ?? ''); if (!nm) fail(400, 'Nama fail tidak sah')
-    const [own] = await db.q(OWN, [iid, u.org_id, u.id]); if (!own || own.done_at) await item(db, u, iid, true)
+  app.post('/api/items/:id/files', async c => { const u = c.get('user'), iid = num(c), [own] = await db.q(OWN, [iid, u.org_id, u.id]); if (!own || own.done_at) await item(db, u, iid, true); return c.json(await take(c, { item: iid })) })
+  // Satu laluan muat naik untuk kerja dan dokumen: had saiz, ruang syarikat dan semakan virus sama.
+  const take = async (c: Context<Env>, { item: iid = null, doc = null }: { item?: number | null; doc?: number | null }) => {
+    const u = c.get('user'), nm = cleanName(c.req.query('name') ?? ''); if (!nm) fail(400, 'Nama fail tidak sah'); if (doc && !mimeOf(nm).startsWith('image/')) fail(400, 'Hanya gambar boleh dimasukkan. Fail lain lampirkan pada kerja.')
     const big = () => fail(413, `Fail terlalu besar. Had ialah ${MAX_MB} MB.`)
     const room = async (q: DB, add: number) => {
-      const [x] = await q.q(`SELECT coalesce(sum(f.size),0)::float8 used,count(*) FILTER(WHERE f.item_id=$2)::int n FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE p.org_id=$1`, [u.org_id, iid])
-      if (x.used + add > (await standing(q, u.org_id)).gb * 1073741824) fail(413, 'Ruang simpanan syarikat sudah penuh'); if (x.n >= 50) fail(400, 'Satu kerja boleh ada 50 fail sahaja')
+      const [x] = await q.q(`SELECT coalesce(sum(f.size),0)::float8 used,count(*) FILTER(WHERE f.item_id=$2 OR f.doc_id=$3)::int n FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) WHERE p.org_id=$1`, [u.org_id, iid, doc])
+      if (x.used + add > (await standing(q, u.org_id)).gb * 1073741824) fail(413, 'Ruang simpanan syarikat sudah penuh'); if (x.n >= (doc ? 200 : 50)) fail(400, doc ? 'Satu halaman boleh ada 200 gambar sahaja' : 'Satu kerja boleh ada 50 fail sahaja')
     }
     const said = Number(c.req.header('content-length') ?? 0); if (said > MAX_MB * 1048576) big(); await room(db, said)
     if (!c.req.raw.body) fail(400, 'Fail kosong')
@@ -657,14 +660,15 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
         const virus = await scan.check(f.key); state = 'ok'
         if (virus) { console.error(`Virus ditolak: ${virus}`); await db.q(`INSERT INTO notifications(org_id,user_id,item_id,kind,text,dedupe) SELECT org_id,user_id,$2,'security',$3,'virus-up:'||$4::text||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' AND user_id<>$5 ON CONFLICT(dedupe) DO NOTHING`, [u.org_id, iid, `${u.name} cuba muat naik fail bervirus: ${nm}`, `${u.id}:${today()}:${nm}`, u.id]); fail(400, VIRUS(nm)) }
       } catch (e) { if (state) throw e; if (!(e instanceof Down)) console.error('Semakan fail gagal:', e); state = 'wait' }
-      return c.json(await db.tx(async t => {
+      return await db.tx(async t => {
         await t.q('SELECT 1 FROM orgs WHERE id=$1 FOR UPDATE', [u.org_id]); await room(t, f.size)
-        const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key,scan,scanned_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text=\'ok\' THEN now() END) RETURNING id,name,mime,size,scan', [iid, u.id, nm, mimeOf(nm), f.size, f.key, state])
-        await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [iid]); await log(t, iid, u.id, `lampirkan ${nm}`); return r
-      }))
+        const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key,scan,scanned_at,doc_id) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text=\'ok\' THEN now() END,$8) RETURNING id,name,mime,size,scan', [iid, u.id, nm, mimeOf(nm), f.size, f.key, state, doc])
+        if (iid) { await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [iid]); await log(t, iid, u.id, `lampirkan ${nm}`) }; return r
+      })
     } catch (e) { await files.remove(f.key); throw e }
-  })
-  const fileRow = async (u: User, fid: number) => (await db.q(`SELECT f.*,p.lead_id,${visible(u)} seen FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE f.id=$1 AND (${visible(u)} OR (p.org_id=$2 AND p.intake AND i.reporter_id=$3 AND f.user_id=$3))`, [fid, u.org_id, u.id]))[0] ?? fail(404, 'Fail tidak dijumpai')
+  }
+  docRoutes(app, { db, fail, body, num, visible, project, take })
+  const fileRow = async (u: User, fid: number) => (await db.q(`SELECT f.*,p.lead_id,${visible(u)} seen FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) WHERE f.id=$1 AND (${visible(u)} OR (p.org_id=$2 AND p.intake AND i.reporter_id=$3 AND f.user_id=$3))`, [fid, u.org_id, u.id]))[0] ?? fail(404, 'Fail tidak dijumpai')
   app.get('/api/files/:id', async c => {
     const f = await fileRow(c.get('user'), num(c)), inline = f.mime !== 'application/octet-stream' && !c.req.query('download')
     if (f.scan === 'bad') fail(403, 'Fail ini mengandungi virus dan tidak boleh dibuka'); if (f.scan === 'wait' && scan.on) fail(409, 'Fail ini sedang disemak untuk virus. Cuba semula sebentar lagi.')
@@ -675,7 +679,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
   app.delete('/api/files/:id', async c => {
     const u = c.get('user'), f = await fileRow(u, num(c)); if (!f.seen || u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
     if (f.user_id !== u.id && u.role !== 'admin' && f.lead_id !== u.id) fail(403, 'Hanya orang yang lampirkan, ketua atau admin boleh padam fail')
-    await db.tx(async t => { if ((await t.q('DELETE FROM files WHERE id=$1 RETURNING 1', [f.id])).length) await log(t, f.item_id, u.id, `padam fail ${f.name}`) }); return c.json({ ok: true })
+    await db.tx(async t => { if ((await t.q('DELETE FROM files WHERE id=$1 RETURNING 1', [f.id])).length && f.item_id) await log(t, f.item_id, u.id, `padam fail ${f.name}`) }); return c.json({ ok: true })
   })
   app.post('/api/items/:id/comments', async c => {
     const u = c.get('user'), i = await item(db, u, num(c), true), b = await body(c, z.object({ body: z.string().trim().min(1, 'Tulis komen dahulu').max(10000), mentions: z.array(id).max(50).default([]) }))

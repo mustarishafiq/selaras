@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { openDb } from './db.ts'
 import { createApp } from './app.ts'
 import { runAlerts } from './alerts.ts'
+import { sweepDocs } from './docs.ts'
 import { runTimed } from './rules.ts'
 import { runRepeats } from './repeats.ts'
 import { createMail, smtp } from './mail.ts'
@@ -32,7 +33,7 @@ setInterval(() => tg.tick().catch(e => console.error('Telegram gagal:', e)), 10_
 setInterval(() => push.tick().catch(e => console.error('Push gagal:', e)), 5000)
 setInterval(() => tg.poll().catch(e => console.error('Telegram gagal:', e)), 3000)
 setInterval(() => hooks.tick().catch(e => console.error('Webhook gagal:', e)), 3000)
-setInterval(() => files.sweep(db).catch(e => console.error('Buang fail gagal:', e)), 60_000)
+setInterval(() => sweepDocs(db).then(() => files.sweep(db)).catch(e => console.error('Buang fail gagal:', e)), 60_000)
 setInterval(() => scan.tick().catch(e => console.error('Semakan virus gagal:', e)), 20_000)
 const port = +(process.env.PORT ?? 8787)
 const server = serve({ fetch: app.fetch, port }, () => console.log(`Selaras berjalan di http://localhost:${port} (email ${mail.on ? 'hidup' : 'belum disediakan'})`))

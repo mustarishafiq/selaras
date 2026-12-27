@@ -9,18 +9,18 @@ const TONE: Record<string, string> = { pdf: '#C8371A', doc: '#0B739C', docx: '#0
 const ext = (n: string) => n.includes('.') ? n.split('.').pop()!.toLowerCase().slice(0, 4) : 'fail'
 export const Badge = ({ name }: { name: string }) => <span className="ext" style={{ background: TONE[ext(name)] ?? '#5347D9' }}>{ext(name).toUpperCase()}</span>
 
-const fits = (list: File[]) => { const mb = me().max_mb, big = list.find(f => f.size > mb * 1048576); if (big) toast(T('{0} melebihi had {1} MB', big.name, mb), true); return list.filter(f => f.size <= mb * 1048576) }
-const send = (iid: number, f: File, tick: (n: number) => void) => new Promise<boolean>(done => {
+export const fits = (list: File[]) => { const mb = me().max_mb, big = list.find(f => f.size > mb * 1048576); if (big) toast(T('{0} melebihi had {1} MB', big.name, mb), true); return list.filter(f => f.size <= mb * 1048576) }
+export const send = (to: string, f: File, tick: (n: number) => void) => new Promise<any>(done => {
   // XHR kerana fetch tak beri kemajuan muat naik.
-  const x = new XMLHttpRequest(); x.open('POST', `/api/items/${iid}/files?name=${encodeURIComponent(f.name)}`); x.setRequestHeader('content-type', 'application/octet-stream')
+  const x = new XMLHttpRequest(); x.open('POST', `/api/${to}/files?name=${encodeURIComponent(f.name)}`); x.setRequestHeader('content-type', 'application/octet-stream')
   x.upload.onprogress = e => tick(e.loaded / (e.total || 1))
-  x.onload = () => { if (x.status < 300) return done(true); let m = ''; try { m = JSON.parse(x.responseText).error } catch { /* bukan JSON */ } toast(m ? TS(m) : T('Muat naik gagal. Semak internet anda dan cuba lagi.'), true); done(false) }
-  x.onerror = () => { toast(T('Muat naik gagal. Semak internet anda dan cuba lagi.'), true); done(false) }
+  x.onload = () => { if (x.status < 300) return done(JSON.parse(x.responseText)); let m = ''; try { m = JSON.parse(x.responseText).error } catch { /* bukan JSON */ } toast(m ? TS(m) : T('Muat naik gagal. Semak internet anda dan cuba lagi.'), true); done(null) }
+  x.onerror = () => { toast(T('Muat naik gagal. Semak internet anda dan cuba lagi.'), true); done(null) }
   x.send(f)
 })
 export async function upload(iid: number, list: File[], show: (s: { name: string; n: number } | null) => void = () => {}) {
   let ok = 0
-  for (const f of list) { show({ name: f.name, n: 0 }); if (await send(iid, f, n => show({ name: f.name, n }))) ok++ }
+  for (const f of list) { show({ name: f.name, n: 0 }); if (await send(`items/${iid}`, f, n => show({ name: f.name, n }))) ok++ }
   show(null); if (ok === list.length && ok) toast(T('{0} fail dilampirkan', ok)); await qc.invalidateQueries(); return ok === list.length
 }
 export function Files({ i, write, manage }: { i: any; write: boolean; manage: boolean }) {

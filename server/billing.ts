@@ -146,7 +146,7 @@ export function billingRoutes(app: Hono<any>, bl: Billing, { fail, body, num, ad
 
   app.get('/api/billing', async c => {
     const u = admin(c), s = await standing(db, u.org_id); if (!s.on) return c.json({ on: false })
-    const [f] = await db.q('SELECT coalesce(sum(f.size),0)::float8 used FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE p.org_id=$1', [u.org_id])
+    const [f] = await db.q('SELECT coalesce(sum(f.size),0)::float8 used FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) WHERE p.org_id=$1', [u.org_id])
     return c.json({ on: true, state: s.state, until: s.until, days: s.days, locked: s.locked, people: s.people, used: s.used, gb: s.gb, bytes: f.used, plan: s.plan, sub: { plan_id: s.has, until: s.until, rate: s.rate }, phone: (await db.q('SELECT phone FROM users WHERE id=$1', [u.id]))[0].phone,
       team: await db.q('SELECT u.id,u.name FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY u.id LIMIT 200', [u.org_id]), plans: await db.q('SELECT * FROM plans WHERE active OR id=$1 ORDER BY free DESC,month,id', [s.plan.id]), open: s.mods,
       mods: (await db.q('SELECT m.*,x.until,x.rate FROM mods m LEFT JOIN org_mods x ON x.mod=m.key AND x.org_id=$1 WHERE m.active OR x.until IS NOT NULL', [u.org_id])).map(m => ({ ...m, until: ms(m.until) })).sort((a, b) => MODS.indexOf(a.key) - MODS.indexOf(b.key)), ways: await ways(await isOwner(db, u)),

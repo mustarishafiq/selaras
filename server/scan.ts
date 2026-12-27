@@ -42,7 +42,7 @@ export function createScan(db: DB, files: Store, { addr = process.env.CLAMAV ?? 
     async tick(now = Date.now()) {
       if (!addr || busy) return; busy = true
       try {
-        for (const f of await db.q(`SELECT f.id,f.key,f.name,f.item_id,f.user_id,p.org_id FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE f.scan IS NULL OR f.scan='wait' ORDER BY f.scan IS NULL,f.scanned_at NULLS FIRST,f.id LIMIT 100`)) {
+        for (const f of await db.q(`SELECT f.id,f.key,f.name,f.item_id,f.user_id,p.org_id FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) WHERE f.scan IS NULL OR f.scan='wait' ORDER BY f.scan IS NULL,f.scanned_at NULLS FIRST,f.id LIMIT 100`)) {
           let virus: string | null = null
           try { virus = await check(f.key) } catch (e: any) {
             if (e instanceof Down) { console.error('ClamAV:', e.message); lost ||= now; if (now - lost > 10 * 60_000) for (const o of await owners(db)) if (o.org_id) await db.q(`INSERT INTO notifications(org_id,user_id,kind,text,link,dedupe) VALUES($1,$2,'security','ClamAV tidak menjawab. Fail baru menunggu untuk disemak','/pemilik/pelan',$3) ON CONFLICT(dedupe) DO NOTHING`, [o.org_id, o.id, `clam:${o.id}:${new Date(now).toISOString().slice(0, 10)}`]); return }

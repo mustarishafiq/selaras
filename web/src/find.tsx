@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useSearch } from 'wouter'
-import { AlarmClock, ArrowUpDown, Ban, Bookmark, BookmarkPlus, CalendarDays, Check, ChevronDown, CircleDashed, FileSpreadsheet, Flag, FolderKanban, MoreHorizontal, Pencil, Pin, PinOff, Search as SearchI, Trash2, User, UserCheck, UserX, Users, X } from 'lucide-react'
+import { AlarmClock, ArrowUpDown, Ban, Bookmark, BookmarkPlus, CalendarDays, Check, ChevronDown, CircleDashed, FileSpreadsheet, Flag, FolderKanban, MoreHorizontal, Pencil, Pin, PinOff, Search as SearchI, Trash2, User, UserCheck, UserX, Users, X, FileText } from 'lucide-react'
 import { COLORS, PRIORITIES } from '../../shared/templates.ts'
 import { active, clean, QUICK, same, type Query } from '../../shared/filter.ts'
 import { lang, T, TS } from './i18n.ts'
@@ -49,6 +49,11 @@ function SaveView({ v, q, hint, onClose, done }: { v?: any; q: Query; hint: stri
       {me().role !== 'viewer' && <label><Users size={20} /><span><b>{T('Kongsi dengan {0}', me().org_name)}</b><small>{T('Setiap orang hanya nampak kerja yang dia ada akses')}</small></span><input type="checkbox" role="switch" checked={f.shared} onChange={e => setF({ ...f, shared: e.target.checked })} /></label>}</div>
     <SheetFoot><button className="btn" disabled={busy || !f.name.trim()}>{T('Simpan')}</button></SheetFoot></form></Sheet>
 }
+// Dokumen yang tajuk atau isinya sepadan dengan carian.
+function DocHits({ q }: { q: string }) {
+  const { data } = useGet('/docs?q=' + encodeURIComponent(q)); if (!data?.length) return null
+  return <section className="dc-hits"><h2>{T('Dokumen')}</h2><ul>{data.map((d: any) => <li key={d.id}><Link href={`/p/${d.project_id}/docs?h=${d.id}`}><FileText style={{ color: d.color }} /><span><b>{d.title || T('Tanpa tajuk')}</b><small>{d.project_name}{d.peek && `: ${d.peek.replace(/\s+/g, ' ')}`}</small></span></Link></li>)}</ul></section>
+}
 export function Search({ open }: { open: (id: number) => void }) {
   const sp = new URLSearchParams(useSearch()), [, go] = useLocation(), { data: ps = [] } = useGet('/projects'), { data: ms = [] } = useGet('/members'), { data: vs } = useGet('/views', 60_000)
   const f = clean(Object.fromEntries(sp)), on = active(f), vid = sp.get('v'), v = vs?.views.find((x: any) => String(x.id) === vid), fast = FAST.find(x => x[0] === vid), base: Query | undefined = v?.query ?? (fast && QUICK[fast[0]]), dirty = !!base && !same(base, f)
@@ -75,6 +80,7 @@ export function Search({ open }: { open: (id: number) => void }) {
       <div className="fps"><Pick label={T('Project')} Icon={FolderKanban} opts={pr} value={f.project} on={x => set('project', x)} /><Pick label={T('Orang')} Icon={User} opts={who} value={f.assignee} on={x => set('assignee', x)} />
         {f.due ? <span className="fp on"><button type="button" onClick={() => set('due', '')}><CalendarDays size={17} /><span>{short(f.due)}</span></button><button type="button" className="x" aria-label={T('Buang tapisan {0}', T('Tarikh'))} onClick={() => set('due', '')}><X size={16} /></button></span> : <Pick label={T('Tarikh')} Icon={CalendarDays} one opts={WHEN} value={f.when} on={x => set('when', x)} />}
         <Pick label={T('Keadaan')} Icon={CircleDashed} opts={STATE.map(([k, l]) => [k, l, dot({ open: '#7B6EF6', blocked: '#D0401F', done: '#12A883' }[k]!)])} value={f.state} on={x => set('state', x)} /><Pick label={T('Keutamaan')} Icon={Flag} opts={pri} value={f.priority} on={x => set('priority', x)} /></div></div>
+    {!!f.q && <DocHits q={f.q} />}
     {error ? <Problem e={error} /> : !data ? <Loading /> : <><div className="found"><p role="status"><b>{n}</b> {lang === 'en' && n === 1 ? 'item' : T('kerja')}{n === '100+' && <small>{T('100 pertama ditunjuk')}</small>}</p>{on && <button type="button" className="link" onClick={() => { sent.current = ''; setQ(''); go('/cari', { replace: true }) }}>{T('Kosongkan')}</button>}
         <label className="by" title={T('Susun ikut')}><ArrowUpDown size={17} /><span>{T('Susun ikut')}</span><select value={f.sort ?? ''} onChange={e => set('sort', e.target.value)}><option value="">{T('Terkini')}</option><option value="due">{T('Tarikh siap')}</option><option value="prio">{T('Keutamaan')}</option></select></label></div>
       {data.length ? <ul className="list">{data.map((i: any) => <Line key={i.id} i={i} open={open} proj />)}</ul> : <Empty title={on ? T('Tiada kerja yang sepadan') : T('Belum ada kerja')}>{on && <p>{T('Bila ada kerja yang sepadan, ia muncul di sini.')}</p>}</Empty>}</>}

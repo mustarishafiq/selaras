@@ -101,6 +101,18 @@ Dalam **Tetapan project, Automation**. Setiap automation ada satu pencetus (Bila
 - Tindakan yang gagal tidak membatalkan perubahan orang itu. Sebabnya ada dalam **Rekod larian** (disimpan 180 hari).
 - Import daripada fail tidak menjalankan automation.
 
+## Dokumen
+
+Tab **Dokumen** dalam setiap project: minit mesyuarat, SOP, keputusan dan panduan. Boleh ditutup di Tetapan project.
+
+- Halaman boleh disusun sehingga 4 aras, dan bermula daripada contoh siap atau kosong.
+- **Jadikan kerja** menukar baris atau teks yang dipilih kepada kerja. Statusnya terus terkini dalam halaman, dan kerja itu menunjukkan dokumen yang menyebutnya.
+- Akses sama seperti project. Ahli boleh menyunting, viewer hanya membaca. Senarai semak boleh ditanda tanpa membuka editor.
+- Seorang menyunting pada satu masa. Orang lain boleh mengambil alih, dan tulisan yang bertindih boleh disimpan sebagai salinan.
+- Disimpan sendiri semasa menaip. Setiap halaman menyimpan 60 versi terakhir. Simpanan orang yang sama dalam 15 minit dikira satu versi.
+- Gambar (PNG, JPG, GIF, WebP) dikira dalam ruang simpanan syarikat dan turut disemak untuk virus.
+- Halaman yang dipadam boleh dipulihkan selama 30 hari. Untuk PDF, guna **Cetak atau simpan PDF**.
+
 ## Kerja berulang
 
 Menu tiga titik pada project, atau baris "Ulang" dalam sesuatu kerja. Diperiksa setiap 10 minit bersama alert.

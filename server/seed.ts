@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
 // Data contoh. Semua nama rekaan. Hanya berjalan pada database kosong.
+import { cleanDoc } from '../shared/doc.ts'
 import { COLORS } from '../shared/templates.ts'
-import { addDays, openDb, today } from './db.ts'
+import { addDays, openDb, today, type DB } from './db.ts'
 import { createItem, createProject, hashPassword, type User } from './app.ts'
 const db = await openDb()
 if ((await db.q('SELECT 1 FROM users LIMIT 1')).length) { console.log('Database sudah ada data. Seed dibatalkan.'); process.exit(1) }
@@ -64,6 +65,7 @@ await db.tx(async t => {
     if (i.category !== 'todo') for (let n = 0; n < 14; n++) { const day = addDays(d, -n), w = new Date(day).getUTCDay(); if (w && w < 6 && (n + k) % 3 === 0) await t.q('INSERT INTO worklogs(item_id,user_id,day,mins,note) VALUES($1,$2,$3,$4,$5)', [i.id, i.assignee_id, day, [90, 150, 60, 210, 45][(n + k) % 5], n % 4 ? '' : 'Semak dengan team']) }
   }
   const pid = async (key: string) => (await t.q('SELECT id,org_id FROM projects WHERE key=$1', [key]))[0]
+  await docs(t, (await pid('WEB')).id, aina.id, danial.id)
   // Versi contoh: dua sudah keluar, satu hampir siap, satu dirancang.
   const web = await pid('WEB'), ver = async (name: string, about: string, due: number, out: number | null, w: string, notes = '') => { const [r] = await t.q('INSERT INTO releases(project_id,name,about,due_date,released_on,notes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [web.id, name, about, addDays(d, due), out === null ? null : addDays(d, out), notes]); await t.q(`UPDATE items SET release_id=$1 WHERE project_id=$2 AND ${w}`, [r.id, web.id]); return r.id }
   for (const [name, about, sp, out] of [['1.0', 'Laman baru yang pertama', 1, -35], ['1.1', 'Katalog produk', 2, -21]] as const) { const l = await t.q(`SELECT i.title,p.key||'-'||i.num code FROM items i JOIN projects p ON p.id=i.project_id JOIN sprints s ON s.id=i.sprint_id WHERE s.project_id=$1 AND s.name=$2 AND i.done_at IS NOT NULL ORDER BY i.num`, [web.id, `Sprint ${sp}`]); await ver(name, about, out, out, `done_at<now() AND sprint_id=(SELECT id FROM sprints WHERE project_id=$2 AND name='Sprint ${sp}')`, l.map(x => `- ${x.title} (${x.code})`).join('\n')) }
@@ -83,3 +85,14 @@ await db.tx(async t => {
 })
 console.log('Siap. Log masuk: aina@contoh.test (admin) atau danial@contoh.test (staff), password demo12345')
 await db.close()
+// Dokumen contoh dalam Website Baru: minit yang menyebut kerja, SOP dengan halaman di bawahnya, dan keputusan.
+async function docs(t: DB, pid: number, a: number, b: number) {
+  const x = (text: string, bold = false) => ({ type: 'text', text, ...(bold && { marks: [{ type: 'bold' }] }) }), p = (...c: any[]) => ({ type: 'paragraph', content: c.map(y => typeof y === 'string' ? x(y) : y) }), h = (s: string) => ({ type: 'heading', attrs: { level: 2 }, content: [x(s)] })
+  const li = (type: string, l: any[][]) => ({ type, content: l.map(c => ({ type: 'listItem', content: [p(...c)] })) }), tick = (l: [boolean, any[]][]) => ({ type: 'taskList', content: l.map(([checked, c]) => ({ type: 'taskItem', attrs: { checked }, content: [p(...c)] })) }), tb = (rows: string[][]) => ({ type: 'table', content: rows.map((r, n) => ({ type: 'tableRow', content: r.map(s => ({ type: n ? 'tableCell' : 'tableHeader', content: [p(s)] })) })) })
+  const k = Object.fromEntries((await t.q(`SELECT i.num,i.id,i.title,p.key||'-'||i.num code FROM items i JOIN projects p ON p.id=i.project_id WHERE p.id=$1 AND i.num<8`, [pid])).map(i => [i.num, { type: 'kerja', attrs: { id: i.id, code: i.code, title: i.title } }]))
+  const add = async (title: string, parent: number | null, who: number, hours: number, ...content: any[]) => { const d = cleanDoc({ type: 'doc', content })!, [r] = await t.q(`INSERT INTO docs(project_id,parent_id,title,body,text,items,created_by,updated_by,updated_at,position) VALUES($1,$2,$3,$4,$5,$6,$7,$7,now()-$8*interval '1 hour',(SELECT count(*) FROM docs)) RETURNING id`, [pid, parent, title, JSON.stringify(d.body), d.text, d.items, who, hours]); await t.q(`INSERT INTO doc_versions(doc_id,user_id,title,body,started,at) VALUES($1,$2,$3,$4,now()-$5*interval '1 hour',now()-$5*interval '1 hour')`, [r.id, who, title, JSON.stringify(d.body), hours]); return r.id }
+  await add('Mesyuarat pelancaran', null, a, 3, h('Hadir'), p('Aina, Danial, Mei Ling dan Ravi'), h('Keputusan'), li('bulletList', [['Troli dan bayaran siap dahulu sebelum login telefon.'], ['Tarikh pelancaran kekal, tetapi ', x('gambar produk mesti dimampatkan', true), '.']]), h('Tindakan'), tick([[true, [k[2]]], [false, [k[3]]], [false, [k[4]]], [false, ['Sahkan harga penghantaran dengan gudang']]]))
+  const s = await add('SOP: Keluarkan versi baru', null, b, 50, p('Ikut langkah ini setiap kali laman dikemas kini, supaya pelanggan tidak terganggu.'), h('Siapa bertanggungjawab'), tb([['Peranan', 'Tanggungjawab'], ['Developer', 'Sediakan versi dan nota perubahan'], ['QA', 'Uji pada telefon dan komputer'], ['Ketua', 'Beri kelulusan akhir']]), h('Langkah'), li('orderedList', [['Tutup semua kerja dalam versi itu.'], ['Uji laman ujian selama sehari.'], ['Keluarkan sebelum ', x('4 petang', true), ', bukan pada hari Jumaat.']]), { type: 'blockquote', content: [p('Ada masalah? Pulangkan versi lama dahulu, cari puncanya kemudian.')] })
+  await add('Senarai semak telefon', s, b, 49, tick([[false, ['Halaman utama dan carian']], [false, ['Troli dan bayaran']], [false, ['Email pengesahan']]]))
+  await add('Keputusan: penyedia bayaran', null, a, 200, h('Soalan'), p('Penyedia bayaran mana yang sesuai untuk pelancaran?'), h('Keputusan dan sebab'), p('Mula dengan FPX dahulu kerana kebanyakan pelanggan membayar melalui bank.'))
+}
