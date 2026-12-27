@@ -212,6 +212,15 @@ Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, den
 - Masa pada kerja boleh dilihat oleh sesiapa yang ada akses kepada kerja itu. Ringkasan team hanya untuk admin (semua project) dan ketua (project yang dia ketuai).
 - Orang hanya boleh ubah rekod sendiri. Admin dan ketua boleh padam. Had 24 jam sehari untuk setiap orang.
 
+## Sync kalendar
+
+Butang **Sync kalendar** di halaman Jadual, atau di halaman Akaun. Setiap orang buat link sendiri untuk Google Calendar, Outlook atau kalendar phone.
+
+- Pilih kerja sendiri, satu project atau semua kerja, dan sama ada cuti serta kerja siap turut dimasukkan.
+- Sehala: tarikh dalam Selaras masuk ke kalendar, bukan sebaliknya.
+- Link ialah kuncinya, jadi ia dipaparkan sekali dan hanya hash disimpan. Akses pemilik disemak setiap kali kalendar membacanya.
+- Google dan Outlook membaca dari server mereka, jadi `APP_URL` mesti boleh dicapai dari internet.
+
 ## Import dan export
 
 Menu tiga titik pada project, **Import kerja**. Fail dibaca dalam browser; hanya kerja yang dipadankan dihantar ke server.

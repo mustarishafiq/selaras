@@ -8,6 +8,7 @@ import { AuthFrame, canPasskey, GoogleIcon, passkeyError, toGoogle, why } from '
 import { ask } from './controls.tsx'
 import { DEFAULT, palette, setTheme } from './theme.ts'
 import { MyAlerts } from './channels.tsx'
+import { MyFeeds } from './feed.tsx'
 import { MyKeys } from './connect.tsx'
 import { Face, LangPick, Loading, Problem, Row } from './ui.tsx'
 
@@ -55,6 +56,6 @@ export function Account() {
   useEffect(() => { if (note === 'google') toast(T('Google disambung')); if (bad) toast(bad, true); if (note || bad) go('/akaun', { replace: true }) }, [])
   return <><header className="page-head acc-head"><Face name={u.name} id={u.id} size={56} /><div><h1>{u.name}</h1><p className="muted">{u.email}</p></div></header>{note === 'bersih' && <p className="notice">{T('Email anda kini disahkan. Password dan passkey lama dibuang kerana ia ditetapkan sebelum email disahkan. Tetapkan semula di bawah kalau perlu.')}</p>}<div className="hol-page">
     <div className="stack"><Colors now={u.theme} /><section><h2>{T('Bahasa dan nama')}</h2><form className="stack" onSubmit={async e => { e.preventDefault(); await act('PATCH', '/me', { name }, T('Nama disimpan')) }}><LangPick save /><Row label={T('Nama')}><input required maxLength={80} autoComplete="name" value={name} onChange={e => setName(e.target.value)} /></Row><button className="btn" disabled={!name.trim() || name.trim() === u.name}>{T('Simpan')}</button></form></section></div>
-    <div className="stack"><MyAlerts /><Ways u={u} /><MyKeys /></div>
+    <div className="stack"><MyAlerts /><MyFeeds /><Ways u={u} /><MyKeys /></div>
   </div></>
 }

@@ -16,6 +16,7 @@ import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createScan, Down, VIRUS, type Scan } from './scan.ts'
 import { pullRoutes, type Pull } from './pull.ts'
+import { feedPublic, feedRoutes } from './feed.ts'
 import { docRoutes } from './docs.ts'
 import { boardRoutes } from './boards.ts'
 import { guideRoutes, isNew } from './guide.ts'
@@ -262,7 +263,7 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
   app.use(secureHeaders())
   // API awam guna kunci sendiri dan tidak pernah membaca cookie, jadi ia berada di luar semakan CSRF.
   app.route('/api/v1', apiV1({ db, url, visible, core, itemPatch }))
-  payPublic(app, billing)
+  payPublic(app, billing); feedPublic(app, db, url)
   app.use('/api/*', csrf())
   app.onError((e, c) => {
     if (e instanceof HTTPException) return c.json({ error: e.message || 'Permintaan ditolak' }, e.status)
@@ -387,6 +388,8 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
     await db.q('UPDATE sessions SET org_id=$1 WHERE token_hash=$2', [org_id, sha(getCookie(c, 'sid')!)]); return c.json({ ok: true })
   })
 
+  feedRoutes(app, { db, fail, body, num, url, project })
+
   // Orang
   app.get('/api/members', async c => c.json(await db.q('SELECT u.id,u.name,u.email,m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY u.name', [c.get('user').org_id])))
   app.post('/api/invites', async c => {
@@ -412,7 +415,7 @@ export function createApp(db: DB, { pull, mail, files = store(), scan = createSc
     await db.tx(async t => {
       const chk = await keepAdmin(t, u.org_id)
       await t.q('DELETE FROM memberships WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await chk()
-      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM timers WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM api_keys WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
+      await t.q('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM timers WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM api_keys WHERE org_id=$1 AND user_id=$2', [u.org_id, uid]); await t.q('DELETE FROM feeds WHERE org_id=$1 AND user_id=$2', [u.org_id, uid])
       await t.q('DELETE FROM project_members WHERE user_id=$1 AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE items SET assignee_id=NULL WHERE assignee_id=$1 AND done_at IS NULL AND project_id IN(SELECT id FROM projects WHERE org_id=$2)', [uid, u.org_id])
       await t.q('UPDATE projects SET lead_id=NULL WHERE lead_id=$1 AND org_id=$2', [uid, u.org_id])

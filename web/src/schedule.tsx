@@ -1,3 +1,4 @@
+import { FeedBtn } from './feed.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as FE, type PointerEvent as PE } from 'react'
 import { ArrowUpDown, ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ListPlus, Wand2, X, CalendarPlus, Link2 } from 'lucide-react'
 import { plan, span, type Link, type PlanOptions } from '../../shared/plan.ts'
@@ -36,7 +37,7 @@ export function SchedulePage({ open }: { open: (id: number) => void }) {
   if (!data) return <Loading />
   const items = data.filter((i: any) => !who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who))
   return <><header className="page-head sc-page"><div><h1>{T('Jadual')}</h1><p className="muted">{me().role === 'viewer' ? T('Semua kerja dan tarikhnya di satu tempat.') : T('Jadualkan semua kerja di satu tempat. Tarik bar untuk ubah tarikh.')}</p></div>
-    <div className="acts"><select aria-label={T('Tapis orang')} value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Semua orang')}</option><option value="none">{T('Belum ditugaskan')}</option>{ms.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div></header>
+    <div className="acts"><FeedBtn /><select aria-label={T('Tapis orang')} value={who} onChange={e => setWho(e.target.value)}><option value="">{T('Semua orang')}</option><option value="none">{T('Belum ditugaskan')}</option>{ms.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div></header>
     <Schedule items={items} open={open} people={ms} /></>
 }
 

@@ -2,6 +2,49 @@
 // {0},{1} ialah nilai. "a||b" bermaksud tunggal||jamak ikut nilai {0}.
 export type Lang = 'ms' | 'en'
 export const EN: Record<string, string> = {
+  'Satu project sahaja': "One project",
+
+  'Semua kerja': "All work",
+  'Project tidak dapat dibuka': "Project can't be opened",
+  'Dari mula sampai siap': "Start to due date",
+  'Hari siap sahaja': "Due date only",
+  'termasuk kerja siap': "with completed work",
+  'termasuk cuti': "with holidays",
+  'Isn': "Mon",
+  'Sel': "Tue",
+  'Rab': "Wed",
+  'Kha': "Thu",
+  'Jum': "Fri",
+  'Reka banner': "Design banner",
+  'Minit': "Minutes",
+  'Tambah ke kalendar': "Add to calendar",
+  'Link siap. Pilih kalendar yang anda guna.': "Your link is ready. Choose the calendar you use.",
+  'Outlook kerja': "Outlook for work",
+  'Outlook peribadi': "Personal Outlook",
+  'iPhone dan Mac': "iPhone and Mac",
+  'Alamat Selaras ini belum boleh dicapai dari internet, jadi Google dan Outlook belum boleh membacanya.': "This Selaras address can't be reached from the internet yet, so Google and Outlook can't read it.",
+  'Atau salin link ini': "Or copy this link",
+  'Link ini dipaparkan sekali sahaja. Sesiapa yang ada link ini boleh melihat kerja di dalamnya, jadi jangan kongsi.': "This link is shown only once. Anyone who has it can see the work in it, so don't share it.",
+  'Perubahan masuk sendiri. Google biasanya ambil beberapa jam, kalendar lain lebih cepat.': "Changes arrive on their own. Google usually takes a few hours, other calendars are faster.",
+  'Sync ke kalendar': "Sync to calendar",
+  'Nampak tarikh kerja dalam Google Calendar, Outlook atau kalendar phone anda.': "See your work dates in Google Calendar, Outlook or your phone's calendar.",
+  'Kerja yang mana?': "Which work?",
+  'Hanya yang ditugaskan kepada anda.': "Only what's assigned to you.",
+  'Semua kerja dalam project itu.': "All work in that project.",
+  'Setiap project yang anda boleh lihat.': "Every project you can see.",
+  'Cara papar': "How to show it",
+  'Masukkan cuti syarikat': "Include company holidays",
+  'Masukkan kerja yang sudah siap': "Include completed work",
+  'Buat link kalendar': "Create calendar link",
+  'Sync kalendar': "Sync calendar",
+  'Dibaca {0}': "Read {0}",
+  'Belum disambung ke mana-mana kalendar': "Not connected to a calendar yet",
+  'Buang link {0}': "Remove link {0}",
+  'Buang link kalendar ini?': "Remove this calendar link?",
+  'Kalendar yang menggunakannya berhenti menerima perubahan.': "Calendars that use it will stop getting changes.",
+  'Link dibuang': "Link removed",
+  'Link baru': "New link",
+
   '{0} dari {1}': "{0} from {1}",
   '{0} komen': "{0} comment||{0} comments",
   'Hanya {0} kerja pertama diambil. Untuk selebihnya, bahagikan project itu atau guna fail.': "Only the first {0} tasks were taken. For the rest, split that project or use a file.",
@@ -667,6 +710,10 @@ export const EN: Record<string, string> = {
 }
 // Teks yang dijana server (ralat, sejarah, alert). Disimpan dalam BM, diterjemah semasa paparan.
 export const SERVER: [string, string][] = Object.entries({
+
+  'Pilih project dahulu': "Choose a project first",
+  'Setiap orang boleh ada 10 link kalendar sahaja': "Each person can have 10 calendar links at most",
+
   'Token tidak lengkap': "The token is incomplete",
   'Alamat Jira mesti seperti syarikat.atlassian.net': "The Jira address must look like company.atlassian.net",
   '{0} mengambil masa terlalu lama. Cuba guna fail export.': "{0} is taking too long. Try an export file instead.",

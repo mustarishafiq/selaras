@@ -214,6 +214,7 @@ UPDATE orgs o SET seen_at=(SELECT max(a.created_at) FROM activity a JOIN items i
 CREATE TABLE IF NOT EXISTS org_log(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, who text NOT NULL, kind text NOT NULL, data jsonb NOT NULL DEFAULT '{}', at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS org_log_org ON org_log(org_id);
 CREATE OR REPLACE FUNCTION has_mod(o int, m text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT g.held_at IS NULL AND (NOT b.enabled OR g.plan_exempt OR m=ANY(p.mods) OR EXISTS(SELECT 1 FROM org_mods x WHERE x.org_id=g.id AND x.mod=m AND x.until>now()-interval '7 days')) FROM orgs g CROSS JOIN (SELECT enabled FROM billing LIMIT 1) b LEFT JOIN plans p ON CASE WHEN g.plan_until>now()-interval '7 days' THEN p.id=g.plan_id ELSE p.free END WHERE g.id=o $f$;
+CREATE TABLE IF NOT EXISTS feeds(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, user_id int NOT NULL REFERENCES users ON DELETE CASCADE, token_hash text NOT NULL UNIQUE, scope text NOT NULL CHECK(scope IN('me','project','all')), project_id int REFERENCES projects ON DELETE CASCADE, span boolean NOT NULL, done boolean NOT NULL, holidays boolean NOT NULL, used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS bills_org ON bills(org_id,id DESC);
 CREATE INDEX IF NOT EXISTS bills_wait ON bills(state,id DESC) WHERE state IN('open','review');
 CREATE INDEX IF NOT EXISTS bills_gate ON bills(gateway,gateway_ref);
