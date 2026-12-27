@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Paperclip, ShieldAlert, Trash2, UploadCloud, X } from 'lucide-react'
 import { T, TS } from './i18n.ts'
 import { ask } from './controls.tsx'
+import { ShareFile } from './guest.tsx'
 import { act, me, qc, toast } from './lib.ts'
 
 export const size = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`
@@ -23,7 +24,7 @@ export async function upload(iid: number, list: File[], show: (s: { name: string
   for (const f of list) { show({ name: f.name, n: 0 }); if (await send(`items/${iid}`, f, n => show({ name: f.name, n }))) ok++ }
   show(null); if (ok === list.length && ok) toast(T('{0} fail dilampirkan', ok)); await qc.invalidateQueries(); return ok === list.length
 }
-export function Files({ i, write, manage }: { i: any; write: boolean; manage: boolean }) {
+export function Files({ i, write, manage, share }: { i: any; write: boolean; manage: boolean; share?: boolean }) {
   const [up, setUp] = useState<{ name: string; n: number } | null>(null), [over, setOver] = useState(false), box = useRef<HTMLInputElement>(null)
   const add = async (l: File[]) => { const f = fits(l); if (f.length && !up) await upload(i.id, f, setUp) }, ref = useRef(add); ref.current = add
   useEffect(() => {
@@ -40,7 +41,7 @@ export function Files({ i, write, manage }: { i: any; write: boolean; manage: bo
   return <section className={'files' + (over ? ' over' : '')}><h3>{T('Fail')} {i.files.length > 0 && <small>{i.files.length}</small>}</h3>
     {i.files.length > 0 && <ul>{i.files.map((f: any) => { const url = `/api/files/${f.id}`, shut = f.scan === 'bad' ? 'bad' : f.scan === 'wait' && me().scan ? 'wait' : '', pic = !shut && f.mime.startsWith('image/'); return <li key={f.id} className={shut}>
       {shut ? <span className="fshut" title={f.name}><span className="thumb">{shut === 'bad' ? <ShieldAlert /> : <LoaderCircle className="spin" />}</span><span className="fname">{f.name}</span></span> : <a href={url} target="_blank" rel="noreferrer" title={f.name}><span className="thumb">{pic ? <img src={url} alt="" loading="lazy" /> : <Badge name={f.name} />}</span><span className="fname">{f.name}</span></a>}
-      <div><small>{shut === 'bad' ? T('Virus dikesan') : shut ? T('Sedang disemak') : <>{size(f.size)}{f.by_name && `, ${f.by_name}`}</>}</small>{!shut && <a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>}{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={async () => { if (await ask(T('Padam fail ini?'), T('Padam'), f.name)) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
+      <div><small>{shut === 'bad' ? T('Virus dikesan') : shut ? T('Sedang disemak') : <>{size(f.size)}{f.by_name && `, ${f.by_name}`}</>}</small>{share && !shut && <ShareFile f={f} />}{!shut && <a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>}{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={async () => { if (await ask(T('Padam fail ini?'), T('Padam'), f.name)) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
     {write && <button type="button" className="drop" disabled={!!up} onClick={() => box.current!.click()}>{up ? <><i style={{ width: `${up.n * 100}%` }} /><span>{up.n >= 1 && me().scan ? T('Menyemak virus dalam {0}', up.name) : T('Muat naik {0}', up.name)}</span></> : over ? <><UploadCloud /><span>{T('Lepaskan fail di sini')}</span></> : <><UploadCloud /><span><b>{T('Tambah fail')}</b><small>{T('Seret, tampal atau pilih fail. Had {0} MB setiap satu.', me().max_mb)}</small></span></>}</button>}
     <input ref={box} type="file" multiple hidden onChange={e => { add([...e.target.files!]); e.target.value = '' }} /></section>
 }

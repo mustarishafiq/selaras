@@ -116,8 +116,9 @@ export function createMail(db: DB, send: Sender | null, base = '', call: Dial = 
       const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
       if (send) await queue(q, render(l, to, { subject: tr('Cara log masuk baru ditambah'), intro: tr('{0} kini boleh digunakan untuk log masuk ke akaun Selaras anda.', way), foot: tr('Bukan anda yang tambah? Buang cara itu di halaman Akaun dan tukar password sekarang.'), link: { text: tr('Buka Akaun'), href: `${url}/akaun` } }))
     },
-    async invite(to: string, lang: string | null, by: string, org: string, token: string, id: number) {
+    async invite(to: string, lang: string | null, by: string, org: string, token: string, id: number, project?: string) {
       const l = L(lang), tr = (k: string, ...a: unknown[]) => translate(l, k, ...a)
+      if (project) return void await queue(db, render(l, to, { subject: tr('{0} jemput anda ke project {1}', by, project), intro: tr('{0} dari {1} jemput anda melihat perkembangan project {2} dan memberi komen.', by, org, project), button: { text: tr('Buka project'), href: `${url}/jemputan/${token}` }, foot: tr('Link ini sah 7 hari dan hanya boleh diguna sekali.') }), 72, id)
       await queue(db, render(l, to, { subject: tr('{0} jemput anda ke {1}', by, org), intro: tr('{0} jemput anda sertai {1} di Selaras, tempat team urus kerja bersama.', by, org), button: { text: tr('Sertai {0}', org), href: `${url}/jemputan/${token}` }, foot: tr('Link ini sah 7 hari dan hanya boleh diguna sekali.') }), 72, id)
     },
     async test(to: string, lang: string | null, via: Sender = send!) {

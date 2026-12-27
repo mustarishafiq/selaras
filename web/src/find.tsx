@@ -4,7 +4,7 @@ import { AlarmClock, ArrowUpDown, Ban, Bookmark, BookmarkPlus, CalendarDays, Che
 import { COLORS, PRIORITIES } from '../../shared/templates.ts'
 import { active, clean, QUICK, same, type Query } from '../../shared/filter.ts'
 import { lang, T, TS } from './i18n.ts'
-import { act, api, me, short, toast, useGet } from './lib.ts'
+import { act, api, me, short, toast, useGet, useStaff } from './lib.ts'
 import { ask, Menu, Pop, SheetFoot, usePop, type MenuItem } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet, Weave } from './ui.tsx'
 import { Line } from './project.tsx'
@@ -55,7 +55,7 @@ function DocHits({ q }: { q: string }) {
   return <section className="dc-hits"><h2>{T('Dokumen')}</h2><ul>{data.map((d: any) => <li key={d.id}><Link href={`/p/${d.project_id}/docs?h=${d.id}`}><FileText style={{ color: d.color }} /><span><b>{d.title || T('Tanpa tajuk')}</b><small>{d.project_name}{d.peek && `: ${d.peek.replace(/\s+/g, ' ')}`}</small></span></Link></li>)}</ul></section>
 }
 export function Search({ open }: { open: (id: number) => void }) {
-  const sp = new URLSearchParams(useSearch()), [, go] = useLocation(), { data: ps = [] } = useGet('/projects'), { data: ms = [] } = useGet('/members'), { data: vs } = useGet('/views', 60_000)
+  const sp = new URLSearchParams(useSearch()), [, go] = useLocation(), { data: ps = [] } = useGet('/projects'), ms = useStaff(), { data: vs } = useGet('/views', 60_000)
   const f = clean(Object.fromEntries(sp)), on = active(f), vid = sp.get('v'), v = vs?.views.find((x: any) => String(x.id) === vid), fast = FAST.find(x => x[0] === vid), base: Query | undefined = v?.query ?? (fast && QUICK[fast[0]]), dirty = !!base && !same(base, f)
   const { data, error } = useGet('/search?' + new URLSearchParams(f as Record<string, string>)), [q, setQ] = useState(f.q ?? ''), sent = useRef(f.q ?? ''), [save, setSave] = useState<'new' | 'edit' | null>(null)
   const set = (k: keyof Query, x: string) => { const s = new URLSearchParams(location.search); if (x) s.set(k, x); else s.delete(k); go('/cari' + (s.size ? '?' + s : ''), { replace: true }) }

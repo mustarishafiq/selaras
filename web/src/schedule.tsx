@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { ArrowUpDown, ChevronDown, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ListPlus, Wand2, X, CalendarPlus, Link2 } from 'lucide-react'
 import { plan, span, type Link, type PlanOptions } from '../../shared/plan.ts'
 import { T } from './i18n.ts'
-import { act, addDays, diff, dow, me, MONTHS, short, toast, useGet } from './lib.ts'
+import { act, addDays, diff, dow, me, MONTHS, short, toast, useGet, useStaff } from './lib.ts'
 import { DatePick, SheetFoot } from './controls.tsx'
 import { Empty, Face, Loading, Problem, Row, Sheet } from './ui.tsx'
 
@@ -32,7 +32,7 @@ async function commit(changes: Change[], items: any[], text: string) {
 }
 
 export function SchedulePage({ open }: { open: (id: number) => void }) {
-  const { data, error } = useGet('/schedule', 60_000), { data: ms = [] } = useGet('/members'), [who, setWho] = useState('')
+  const { data, error } = useGet('/schedule', 60_000), ms = useStaff(), [who, setWho] = useState('')
   if (error) return <Problem e={error} />
   if (!data) return <Loading />
   const items = data.filter((i: any) => !who || (who === 'none' ? !i.assignee_id : i.assignee_id === +who))

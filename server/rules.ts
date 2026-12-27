@@ -43,7 +43,7 @@ async function act(db: DB, u: User, p: any, i: any, r: any, a: Act, more: More) 
     const job = { id: i.id, text: `Ditugaskan kepada anda: ${i.code} ${i.title}` }
     if (more.quiet) more.quiet.set(y.id, [...more.quiet.get(y.id) ?? [], job]); else await notify(db, u, [y.id], i.id, 'assigned', job.text)
   } else if (a.kind === 'notify') {
-    const all = await people(db, p), to = [...new Set(a.who.map(who))].map(x => all.find(y => y.id === x)).filter(Boolean); if (!to.length) stop('Tiada siapa untuk diberitahu')
+    const all = (await people(db, p)).filter(x => !x.guest), to = [...new Set(a.who.map(who))].map(x => all.find(y => y.id === x)).filter(Boolean); if (!to.length) stop('Tiada siapa untuk diberitahu')
     const text = `${a.text ? fill(a.text, i) : more.note}: ${i.code} ${i.title}`
     for (const x of to) if (x.id !== teller.id) {
       // Tindakan pukal: tiga alert pertama penuh, selebihnya satu baris kiraan.
@@ -113,7 +113,7 @@ export function ruleRoutes(app: Hono<any>, { db, fail, body, num }: Kit) {
   ])
   const shape = z.object({ name: text(80), event: z.enum(EVENTS), status_id: id.nullable(), days, conds: z.array(cond).max(5), acts: z.array(deed).min(1, 'Tambah sekurang-kurangnya satu tindakan').max(5, 'Satu automation boleh ada 5 tindakan sahaja') })
   const check = async (u: User, p: any, b: z.infer<typeof shape>) => {
-    const st = (await db.q('SELECT id FROM statuses WHERE project_id=$1', [p.id])).map(x => x.id), all = await people(db, p), fields = await db.q('SELECT id,kind FROM fields WHERE project_id=$1', [p.id])
+    const st = (await db.q('SELECT id FROM statuses WHERE project_id=$1', [p.id])).map(x => x.id), all = (await people(db, p)).filter(x => !x.guest), fields = await db.q('SELECT id,kind FROM fields WHERE project_id=$1', [p.id])
     if (b.event === 'status' && !st.includes(b.status_id)) fail(400, 'Pilih status')
     for (const c of b.conds) if (c.k === 'field') { const f = fields.find(f => String(f.id) === c.id) ?? fail(400, 'Field tidak sah'); if (!['set', 'empty'].includes(c.op) && (c.v === null || c.v === '' || (['number', 'money'].includes(f.kind) ? typeof c.v !== 'number' : f.kind === 'checkbox' ? typeof c.v !== 'boolean' : typeof c.v !== 'string'))) fail(400, 'Lengkapkan syarat'); if (['gt', 'lt'].includes(c.op) && !['number', 'money', 'date'].includes(f.kind)) fail(400, 'Lengkapkan syarat') }
     const okay = (l: any[], w: any, edit: boolean) => typeof w !== 'number' || l.some(x => x.id === w && (!edit || x.role !== 'viewer'))

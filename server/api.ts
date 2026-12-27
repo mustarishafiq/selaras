@@ -8,6 +8,7 @@ import { openapi, PAGE, PRIO, RATE } from '../shared/api.ts'
 import { SERVER, serverText, translate, type Lang } from '../shared/i18n.ts'
 import type { Core, User } from './app.ts'
 import { HELD } from './orgs.ts'
+import { GUEST } from './guests.ts'
 import { barred, hasMod, LOCKED, NOMOD } from './billing.ts'
 import type { DB } from './db.ts'
 
@@ -43,8 +44,8 @@ export function apiV1({ db, url = '', visible, core, itemPatch }: { db: DB; url?
   app.use(bodyLimit({ maxSize: 1048576, onError: () => fail(413, 'Permintaan terlalu besar') }))
   app.use(async (c, next) => {
     const t = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1]; if (!t) fail(401, 'Kunci API diperlukan dalam header Authorization')
-    const [k] = await db.q(`SELECT k.id key_id,k.can_write,k.expires_at<now() old,k.used_at IS NULL OR k.used_at<now()-interval '1 minute' stale,o.api_who,o.held_at,u.id,u.name,u.email,u.lang,m.role,o.id org_id,o.name org_name FROM api_keys k JOIN users u ON u.id=k.user_id JOIN orgs o ON o.id=k.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE k.hash=$1`, [sha(t!)])
-    if (!k) fail(401, 'Kunci API tidak sah atau sudah dibuang'); if (k.old) fail(401, 'Kunci API ini sudah tamat tempoh')
+    const [k] = await db.q(`SELECT k.id key_id,k.can_write,k.expires_at<now() old,k.used_at IS NULL OR k.used_at<now()-interval '1 minute' stale,o.api_who,o.held_at,u.id,u.name,u.email,u.lang,m.role,m.guest,o.id org_id,o.name org_name FROM api_keys k JOIN users u ON u.id=k.user_id JOIN orgs o ON o.id=k.org_id JOIN memberships m ON m.org_id=o.id AND m.user_id=u.id WHERE k.hash=$1`, [sha(t!)])
+    if (!k) fail(401, 'Kunci API tidak sah atau sudah dibuang'); if (k.old) fail(401, 'Kunci API ini sudah tamat tempoh'); if (k.guest) fail(403, GUEST)
     c.set('lang', k.lang === 'ms' ? 'ms' : 'en')
     if (k.held_at) fail(403, HELD)
     if (k.api_who === 'off' || (k.api_who === 'admin' && k.role !== 'admin')) fail(403, 'Admin syarikat telah menutup akses API untuk anda')
@@ -84,10 +85,10 @@ export function apiV1({ db, url = '', visible, core, itemPatch }: { db: DB; url?
   }
 
   app.get('/me', c => { const u = c.get('user'); return c.json({ user: { id: u.id, name: u.name, email: u.email, role: u.role }, company: { id: u.org_id, name: u.org_name }, access: c.get('write') && u.role !== 'viewer' ? 'write' : 'read' }) })
-  app.get('/members', async c => c.json({ data: await db.q('SELECT u.id,u.name,u.email,m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY u.id', [c.get('user').org_id]) }))
+  app.get('/members', async c => c.json({ data: await db.q(`SELECT u.id,u.name,u.email,CASE WHEN m.guest THEN 'guest' ELSE m.role END role FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY u.id`, [c.get('user').org_id]) }))
   app.get('/projects', async c => c.json({ data: await db.q(`SELECT p.id,p.key,p.name,p.archived FROM projects p WHERE ${visible(c.get('user'))} ORDER BY p.id`) }))
   app.get('/projects/:key', async c => {
-    const p = await projectOf(c, c.req.param('key')), q = (s: string) => db.q(s, [p.id]), ids = (await core.people(db, p)).map(x => x.id)
+    const p = await projectOf(c, c.req.param('key')), q = (s: string) => db.q(s, [p.id]), ids = (await core.people(db, p)).filter(x => !x.guest).map(x => x.id)
     return c.json({ id: p.id, key: p.key, name: p.name, archived: p.archived, types: p.types, statuses: await q('SELECT id,name,category FROM statuses WHERE project_id=$1 ORDER BY position'), fields: await q('SELECT id,name,kind,required,options FROM fields WHERE project_id=$1 ORDER BY position'), sprints: await q('SELECT id,name,state FROM sprints WHERE project_id=$1 ORDER BY id'), releases: await q('SELECT id,name,released_on FROM releases WHERE project_id=$1 ORDER BY id'), people: await db.q('SELECT id,name,email FROM users WHERE id=ANY($1::int[]) ORDER BY id', [ids]) })
   })
   const listQ = z.strictObject({ project: z.string(), state: z.enum(['open', 'done']), status: z.string(), assignee: z.string(), q: z.string().trim().max(200), due_before: z.iso.date(), due_after: z.iso.date(), updated_since: z.iso.datetime({ offset: true }), limit: z.coerce.number().int().min(1).max(PAGE), after: z.coerce.number().int().min(0) }).partial()
@@ -117,11 +118,11 @@ export function apiV1({ db, url = '', visible, core, itemPatch }: { db: DB; url?
     }); return c.json(await one(iid))
   })
   app.delete('/items/:code', async c => { const u = c.get('user'), i = await core.item(db, u, await idOf(c, db, c.req.param('code')), true); if (i.reporter_id !== u.id) await core.project(db, u, i.project_id, 'manage'); await core.dropItem(db, u, i.id); return c.json({ ok: true }) })
-  const CM = `SELECT k.id,k.body AS text,${who('a')} author,k.created_at FROM comments k LEFT JOIN users a ON a.id=k.user_id WHERE`
+  const CM = `SELECT k.id,k.body AS text,CASE WHEN k.author IS NOT NULL THEN json_build_object('id',null,'name',k.author,'email',null) ELSE ${who('a')} END author,k.shared,k.created_at FROM comments k LEFT JOIN users a ON a.id=k.user_id WHERE`
   app.get('/items/:code/comments', async c => c.json({ data: await db.q(`${CM} k.item_id=$1 ORDER BY k.id`, [await idOf(c, db, c.req.param('code'))]) }))
   app.post('/items/:code/comments', async c => {
-    const u = c.get('user'), b = await read(c, z.strictObject({ text: z.string().trim().min(1, 'Tulis komen dahulu').max(10000) })), i = await core.item(db, u, await idOf(c, db, c.req.param('code')), true)
-    const n = await db.tx(t => core.addComment(t, u, i, b.text)); return c.json((await db.q(`${CM} k.id=$1`, [n]))[0], 201)
+    const u = c.get('user'), b = await read(c, z.strictObject({ text: z.string().trim().min(1, 'Tulis komen dahulu').max(10000), shared: z.boolean().default(false) })), i = await core.item(db, u, await idOf(c, db, c.req.param('code')), true)
+    const n = await db.tx(t => core.addComment(t, u, i, b.text, [], b.shared)); return c.json((await db.q(`${CM} k.id=$1`, [n]))[0], 201)
   })
   app.all('*', () => fail(404, 'Tidak dijumpai'))
   return app

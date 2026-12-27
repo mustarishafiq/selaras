@@ -1,7 +1,7 @@
 import { addDays, today, TZ, type DB } from './db.ts'
 
 // Setiap alert ada kunci dedupe, jadi job ini selamat dijalankan berulang kali.
-const access = (u: string) => `EXISTS(SELECT 1 FROM memberships m WHERE m.org_id=p.org_id AND m.user_id=${u} AND (p.visibility='org' OR m.role='admin' OR p.lead_id=${u} OR EXISTS(SELECT 1 FROM project_members x WHERE x.project_id=p.id AND x.user_id=${u})))`
+const access = (u: string) => `EXISTS(SELECT 1 FROM memberships m WHERE m.org_id=p.org_id AND m.user_id=${u} AND ((p.visibility='org' AND NOT m.guest) OR m.role='admin' OR p.lead_id=${u} OR EXISTS(SELECT 1 FROM project_members x WHERE x.project_id=p.id AND x.user_id=${u})))`
 
 export async function runAlerts(db: DB, now = new Date()) {
   const d = today(now)
@@ -35,6 +35,6 @@ export async function runAlerts(db: DB, now = new Date()) {
     `INSERT INTO notifications(org_id,user_id,kind,text,dedupe)
      SELECT p.org_id,f.user_id,'digest',count(*)||' perubahan pada '||count(DISTINCT i.id)||' kerja yang anda ikut semalam','digest:'||p.org_id||':'||f.user_id||':'||$1::text
      FROM activity a JOIN items i ON i.id=a.item_id JOIN projects p ON p.id=i.project_id JOIN followers f ON f.item_id=i.id
-     WHERE (a.created_at AT TIME ZONE '${TZ}')::date=$1::date AND a.user_id IS DISTINCT FROM f.user_id AND ${access('f.user_id')}
+     WHERE (a.created_at AT TIME ZONE '${TZ}')::date=$1::date AND a.user_id IS DISTINCT FROM f.user_id AND NOT EXISTS(SELECT 1 FROM memberships g WHERE g.org_id=p.org_id AND g.user_id=f.user_id AND g.guest) AND ${access('f.user_id')}
      GROUP BY p.org_id,f.user_id ON CONFLICT(dedupe) DO NOTHING`, [addDays(d, -1)])
 }

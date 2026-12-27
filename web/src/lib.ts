@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { lang, T, TS } from './i18n.ts'
 import { QueryClient, useQuery } from '@tanstack/react-query'
 export const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: (n, e: any) => n < 2 && !(e.status >= 400 && e.status < 500) } } })
@@ -35,3 +36,7 @@ export const short = (d: string) => `${+d.slice(8)} ${M[+d.slice(5, 7) - 1]}`
 export const due = (d: string, t: string) => { const n = diff(d, t); return n === 0 ? T('Hari ini') : n === 1 ? T('Esok') : n === -1 ? T('Semalam') : n < 0 ? T('Lewat {0} hari', -n) : n < 7 ? D[dow(d)] : short(d) }
 export const ago = (s: string) => { const m = Math.floor((Date.now() - Date.parse(s)) / 6e4); return m < 1 ? T('baru tadi') : m < 60 ? T('{0} minit lalu', m) : m < 1440 ? T('{0} jam lalu', Math.floor(m / 60)) : T('{0} hari lalu', Math.floor(m / 1440)) }
 export const me = () => qc.getQueryData<any>(['/me'])
+
+// Orang dalam syarikat, tanpa tetamu.
+const NONE: any[] = []
+export const useStaff = () => { const { data } = useGet<any[]>(me()?.guest ? null : '/members'); return useMemo(() => data?.filter(x => !x.guest) ?? NONE, [data]) }

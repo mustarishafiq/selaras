@@ -212,6 +212,17 @@ Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, den
 - Masa pada kerja boleh dilihat oleh sesiapa yang ada akses kepada kerja itu. Ringkasan team hanya untuk admin (semua project) dan ketua (project yang dia ketuai).
 - Orang hanya boleh ubah rekod sendiri. Admin dan ketua boleh padam. Had 24 jam sehari untuk setiap orang.
 
+## Akses tetamu
+
+Untuk client atau vendor di luar syarikat. Admin atau ketua project menjemput mereka di Tetapan project, bahagian **Akses**.
+
+- Tetamu hanya nampak project yang dijemput, walaupun project lain terbuka kepada semua orang dalam syarikat.
+- Mereka boleh melihat kerja, komen dan melampirkan fail. Mereka tidak boleh mengubah kerja atau menerima tugasan.
+- Komen, fail dan maklumat tambahan bermula sebagai **team sahaja**. Pilih mana yang tetamu turut nampak.
+- Masa, sejarah, dokumen, laporan, sprint, versi, code, sebab tersekat dan email staff tidak dihantar kepada tetamu.
+- Tetamu tidak dikira dalam pelan. Had 100 tetamu bagi setiap syarikat.
+- Laluan API untuk tetamu disenaraikan satu per satu dalam `server/guests.ts`. Laluan baru tertutup kepada mereka sehingga ditambah di situ.
+
 ## Sync kalendar
 
 Butang **Sync kalendar** di halaman Jadual, atau di halaman Akaun. Setiap orang buat link sendiri untuk Google Calendar, Outlook atau kalendar phone.

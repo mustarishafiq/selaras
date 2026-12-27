@@ -74,7 +74,7 @@ export function createHooks(db: DB, { url: base = process.env.APP_URL ?? '', cal
       const names = j.kind === 'updated' ? changes.status ? ['item.status_changed', 'item.updated'] : ['item.updated'] : [{ created: 'item.created', deleted: 'item.deleted', comment: 'comment.created', asked: 'approval.requested', decided: 'approval.decided' }[j.kind as string]!]
       let more: any = {}
       if (j.kind === 'updated') more = { changes }
-      if (j.kind === 'comment') { const [k] = await t.q('SELECT id,body AS text,created_at FROM comments WHERE id=$1', [j.data.id]); if (!k) continue; more = { comment: k } }
+      if (j.kind === 'comment') { const [k] = await t.q('SELECT id,body AS text,shared,created_at FROM comments WHERE id=$1', [j.data.id]); if (!k) continue; more = { comment: k } }
       if (j.kind === 'asked' || j.kind === 'decided') { const [a] = await t.q(`SELECT a.id,a.state,a.note,json_build_object('id',s.id,'name',s.name,'category',s.category) status FROM approvals a JOIN statuses s ON s.id=a.status_id WHERE a.id=$1`, [j.data.id]); if (!a) continue; more = { approval: { ...a, state: j.kind === 'asked' ? 'pending' : a.state } } }
       for (const h of hooks) {
         // Setiap webhook menerima satu mesej sahaja bagi satu perubahan, dengan nama yang paling tepat.

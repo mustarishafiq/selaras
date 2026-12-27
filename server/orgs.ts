@@ -15,7 +15,7 @@ export const heldPath = (method: string, path: string) => /^\/api\/(auth|platfor
 async function rows(db: DB, id: number | null = null) {
   const plans = await db.q('SELECT * FROM plans'), free = plans.find(p => p.free), [{ enabled }] = await db.q('SELECT enabled FROM billing'), now = Date.now()
   const list = await db.q(`SELECT o.id,o.name,o.created_at,o.seen_at,o.plan_id,o.plan_until,o.plan_rate,o.plan_exempt,o.held_at,o.held_why,coalesce(m.n,0) people,coalesce(m.who,'') who,coalesce(f.n,0)::float8 bytes FROM orgs o
-    LEFT JOIN (SELECT m.org_id,count(*)::int n,string_agg(u.email,' ') FILTER(WHERE m.role='admin') who FROM memberships m JOIN users u ON u.id=m.user_id GROUP BY m.org_id) m ON m.org_id=o.id
+    LEFT JOIN (SELECT m.org_id,(count(*) FILTER(WHERE NOT m.guest))::int n,string_agg(u.email,' ') FILTER(WHERE m.role='admin') who FROM memberships m JOIN users u ON u.id=m.user_id GROUP BY m.org_id) m ON m.org_id=o.id
     LEFT JOIN (SELECT p.org_id,sum(f.size) n FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) GROUP BY p.org_id) f ON f.org_id=o.id
     WHERE $1::int IS NULL OR o.id=$1`, [id])
   return list.map(o => {
@@ -52,7 +52,7 @@ export function orgRoutes(app: Hono<any>, db: DB, { fail, body, num, own }: { fa
     await db.tx(async t => {
       const o = await lockOrg(t, id), [p] = await t.q('SELECT * FROM plans WHERE id=$1 AND NOT free', [b.plan_id]), now = Date.now(), until = ms(o.plan_until), same = p?.id === o.plan_id; if (!p) fail(404, 'Pelan tidak dijumpai')
       if (!b.days && (stateOf(until, now) !== 'ok' || same)) fail(400, 'Pilih sekurang-kurangnya 1 hari')
-      const [{ n }] = await t.q('SELECT count(*)::int n FROM memberships WHERE org_id=$1', [id]); if (n > p.people) fail(400, `Pelan ini hanya untuk ${p.people} orang, syarikat ini ada ${n}`)
+      const [{ n }] = await t.q('SELECT count(*)::int n FROM memberships WHERE org_id=$1 AND NOT guest', [id]); if (n > p.people) fail(400, `Pelan ini hanya untuk ${p.people} orang, syarikat ini ada ${n}`)
       const x = extend({ until, rate: o.plan_rate }, b.days, now); await t.q('UPDATE orgs SET plan_id=$2,plan_until=$3,plan_rate=$4 WHERE id=$1', [id, p.id, new Date(x.until), x.rate])
       const l = await log(t, id, u, 'extend', { plan: p.name, days: b.days }); await tell(t, id, b.days ? `Pelan ${p.name} dilanjutkan ${b.days} hari` : `Syarikat anda kini guna pelan ${p.name}`, 'org-extend:' + l)
     }); return c.json({ ok: true })

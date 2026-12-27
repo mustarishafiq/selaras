@@ -8,6 +8,7 @@ import { can, LockBtn } from './lock.tsx'
 import { RepeatRow } from './repeat.tsx'
 import { EstimateInput, ItemTime, timed } from './time.tsx'
 import { Files, PickFiles, upload } from './files.tsx'
+import { Reach, Seen } from './guest.tsx'
 import { Dev } from './repo.tsx'
 import { ask, DatePick, SheetFoot } from './controls.tsx'
 import { AssigneePick, DuePick, Face, FieldInput, Loading, Problem, Row, Sheet, StatusPill } from './ui.tsx'
@@ -20,12 +21,12 @@ export function ApprovalBox({ id, text, onDone }: { id: number; text: string; on
 }
 export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => void; open: (id: number) => void }) {
   const { data: i, error } = useGet(`/items/${id}`), { data: p } = useGet(i ? `/projects/${i.project_id}` : null)
-  const [title, setTitle] = useState(''), [desc, setDesc] = useState(''), [text, setText] = useState(''), [sub, setSub] = useState(''), [tab, setTab] = useState('c'), [block, setBlock] = useState<string | null>(null)
+  const [title, setTitle] = useState(''), [desc, setDesc] = useState(''), [text, setText] = useState(''), [open2, setOpen2] = useState(false), [sub, setSub] = useState(''), [tab, setTab] = useState('c'), [block, setBlock] = useState<string | null>(null)
   useEffect(() => { if (i) setTitle(i.title) }, [i?.title, i?.id]); useEffect(() => { if (i) setDesc(i.description) }, [i?.description, i?.id])
   if (error) return <Sheet title={T('Kerja')} onClose={onClose}><Problem e={error} /></Sheet>
   if (!i || !p) return <Sheet title={T('Memuatkan')} onClose={onClose} wide><Loading /></Sheet>
-  const w = p.can_write, at = /(?:^|\s)@([^\s@]*)$/.exec(text), hits = at ? p.people.filter((x: any) => x.name.toLowerCase().includes(at[1].toLowerCase())).slice(0, 5) : []
-  const send = async () => { const mentions = p.people.filter((x: any) => text.includes('@' + x.name)).map((x: any) => x.id); if (await act('POST', `/items/${id}/comments`, { body: text, mentions })) setText('') }
+  const w = p.can_write, gst = me().guest, out = gst || (p.guests > 0 && open2), at = /(?:^|\s)@([^\s@]*)$/.exec(text), hits = at ? p.people.filter((x: any) => x.name.toLowerCase().includes(at[1].toLowerCase())).slice(0, 5) : []
+  const send = async () => { const mentions = p.people.filter((x: any) => text.includes('@' + x.name)).map((x: any) => x.id); if (await act('POST', `/items/${id}/comments`, { body: text, mentions, shared: out })) setText('') }
   return <Sheet wide onClose={onClose} title={<><span className="code" style={{ color: i.color }}>{i.code}</span> {i.project_name}</>}>
     <div className={w ? "item" : "item view"}>
       <div className="item-main">
@@ -35,7 +36,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {i.blocked && <div className="blockbox"><Ban size={18} /><p>{i.blocked}</p>{w && <button className="btn ghost" onClick={() => patchItem(id, { blocked: null })}>{T('Dah selesai')}</button>}</div>}
         <textarea className="desc" aria-label={T('Penerangan')} placeholder={w ? T('Tambah penerangan') : T('Tiada penerangan')} readOnly={!w} value={desc} onChange={e => setDesc(e.target.value)} onBlur={() => desc !== i.description && patchItem(id, { description: desc })} />
         {p.modules.includes('time') && !can('time') && w && <section className="lk-row"><h3>{T('Masa')}</h3><LockBtn m="time" /></section>}{timed(p) && <ItemTime key={i.id} i={i} p={p} />}
-        <Files i={i} write={w} manage={p.can_manage} />
+        <Files i={i} write={w || gst} manage={p.can_manage} share={w && p.guests > 0} />
         {i.docs.length > 0 && <section className="dc-in"><h3>{T('Disebut dalam dokumen')}</h3>{i.docs.map((d: any) => <Link key={d.id} href={`/p/${i.project_id}/docs?h=${d.id}`} onClick={onClose}><FileText size={17} />{d.title || T('Tanpa tajuk')}</Link>)}</section>}
         <Dev key={'d' + i.id} i={i} p={p} />
         {(w || i.before.length > 0 || i.after.length > 0) && <section><h3>{T('Pautan kerja')}</h3>{([[T('Mula selepas'), i.before, true], [T('Diikuti oleh'), i.after, false]] as const).map(([l, list, pre]) => list.length > 0 && <div className="links" key={l}><span>{l}</span><ul>{list.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}><b>{k.code}</b> {k.title}</button><span className={`pill st-${k.category}`}>{k.status_name}</span>{w && <button className="icon" aria-label={T('Buang pautan {0}', k.code)} onClick={() => act('POST', '/links/remove', { pairs: [pre ? [k.id, id] : [id, k.id]] })}><X size={17} /></button>}</li>)}</ul></div>)}
@@ -43,9 +44,9 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         {!i.parent_id && (w || i.children.length > 0) && <section><h3>Subtask {i.kids > 0 && <small>{T('{0} daripada {1} siap', i.kids_done, i.kids)}</small>}</h3>
           <ul className="subs">{i.children.map((k: any) => <li key={k.id}><button className="link" onClick={() => open(k.id)}>{k.title}</button><StatusPill item={k} p={p} /><AssigneePick item={k} p={p} /></li>)}</ul>
           {w && <form className="add" onSubmit={async e => { e.preventDefault(); if (sub.trim() && await act('POST', `/projects/${p.id}/items`, { title: sub, parent_id: id, sprint_id: i.sprint_id, release_id: p.releases.some((r: any) => r.id === i.release_id && !r.released_on) ? i.release_id : null })) setSub('') }}><Plus size={17} /><input aria-label={T('Subtask baru')} placeholder={T('Tambah subtask')} value={sub} onChange={e => setSub(e.target.value)} /></form>}</section>}
-        <section><div className="seg" role="tablist">{[['c', T('Komen {0}', i.comments.length || '')], ['a', T('Sejarah')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-          {tab === 'c' ? <>{!w && !i.comments.length && <p className="muted">{T('Belum ada komen.')}</p>}<ul className="talk">{i.comments.map((k: any) => <li key={k.id}><Face name={k.name ?? 'Automation'} id={k.user_id} /><div><b>{k.name ?? 'Automation'}</b> <small>{ago(k.created_at)}</small><p>{k.body}</p></div></li>)}</ul>
-            {w && <form className="say" onSubmit={e => { e.preventDefault(); send() }}>{hits.length > 0 && <div className="hits">{hits.map((x: any) => <button type="button" key={x.id} onClick={() => setText(text.replace(/@([^\s@]*)$/, `@${x.name} `))}><Face name={x.name} id={x.id} size={24} />{x.name}</button>)}</div>}<textarea rows={2} aria-label={T('Komen')} placeholder={T('Tulis komen, guna @ untuk mention')} value={text} onChange={e => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>{T('Hantar')}</button></form>}</>
+        <section><div className="seg" role="tablist">{[['c', T('Komen {0}', i.comments.length || '')], ...(gst ? [] : [['a', T('Sejarah')]])].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+          {tab === 'c' ? <>{!w && !gst && !i.comments.length && <p className="muted">{T('Belum ada komen.')}</p>}<ul className="talk">{i.comments.map((k: any) => <li key={k.id}><Face name={k.name ?? 'Automation'} id={k.user_id} /><div><b>{k.name ?? 'Automation'}</b> <small>{ago(k.created_at)}</small>{p.guests > 0 && k.shared && <Seen />}<p>{k.body}</p></div></li>)}</ul>
+            {(w || gst) && <form className={out && !gst ? 'say out' : 'say'} onSubmit={e => { e.preventDefault(); send() }}>{hits.length > 0 && <div className="hits">{hits.map((x: any) => <button type="button" key={x.id} onClick={() => setText(text.replace(/@([^\s@]*)$/, `@${x.name} `))}><Face name={x.name} id={x.id} size={24} />{x.name}</button>)}</div>}<textarea rows={2} aria-label={T('Komen')} placeholder={gst ? T('Tulis komen kepada team') : p.guests > 0 ? out ? T('Tetamu akan nampak komen ini') : T('Nota untuk team sahaja') : T('Tulis komen, guna @ untuk mention')} value={text} onChange={e => setText(e.target.value)} /><div className="say-end">{p.guests > 0 && <Reach on={open2} set={setOpen2} />}<button className="btn" disabled={!text.trim()}>{T('Hantar')}</button></div></form>}</>
             : <ul className="hist">{i.activity.map((k: any) => <li key={k.id}><b>{k.name ?? T('Sistem')}</b> {TS(k.text)} <small>{ago(k.created_at)}</small></li>)}</ul>}</section>
       </div>
       <aside className="item-side">
@@ -62,7 +63,7 @@ export function ItemSheet({ id, onClose, open }: { id: number; onClose: () => vo
         <p className="by">{T('Dibuat oleh {0}, {1}', i.reporter_name ?? T('ahli lama'), ago(i.created_at))}</p>
         <div className="side-acts">
           {w && !i.blocked && (block === null ? <button className="btn ghost" onClick={() => setBlock('')}><Ban size={16} />{T('Tanda tersekat')}</button> : <form onSubmit={async e => { e.preventDefault(); if (block.trim()) { await patchItem(id, { blocked: block }); setBlock(null) } }}><input autoFocus aria-label={T('Sebab tersekat')} placeholder={T('Apa yang menyekat?')} value={block} onChange={e => setBlock(e.target.value)} /><button className="btn" disabled={!block.trim()}>{T('Simpan')}</button></form>)}
-          <button className="btn ghost" onClick={() => act('POST', `/items/${id}/follow`, { on: !i.following })}>{i.following ? <><BellOff size={16} />{T('Berhenti ikut')}</> : <><Bell size={16} />{T('Ikut')}</>}</button>
+          {!gst && <button className="btn ghost" onClick={() => act('POST', `/items/${id}/follow`, { on: !i.following })}>{i.following ? <><BellOff size={16} />{T('Berhenti ikut')}</> : <><Bell size={16} />{T('Ikut')}</>}</button>}
           {w && (p.can_manage || i.reporter_id === me().id) && <button className="btn plain red" onClick={async () => { if (await ask(T('Padam {0}?', i.code), T('Padam'), T('Komen, fail dan subtask turut dipadam. Ini tak boleh dibatalkan.'))) { try { await fetch(`/api/items/${id}`, { method: 'DELETE' }).then(async r => { if (!r.ok) throw new Error((await r.json()).error) }); onClose(); toast(T('Dipadam')); await act('GET', '/me') } catch (e: any) { toast(TS(e.message), true) } } }}><Trash2 size={16} />{T('Padam')}</button>}
         </div>
       </aside>

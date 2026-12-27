@@ -4,7 +4,7 @@ import { PRIORITIES } from '../../shared/templates.ts'
 import { MAX_ROWS, parseCsv, readBook, SheetError, type Cell, type SheetData } from '../../shared/sheet.ts'
 import { build, date, dateOrder, doneish, findHeader, guess, guessPerson, guessStatus, headers, key, locked, MAX_IMPORT, type Order, type Target } from '../../shared/import.ts'
 import { T, TS } from './i18n.ts'
-import { act, api, me, qc, short, toast, useGet } from './lib.ts'
+import { act, api, me, qc, short, toast, useGet, useStaff } from './lib.ts'
 import { Face, Prio, Sheet } from './ui.tsx'
 import { ask, SheetFoot } from './controls.tsx'
 import { Badge } from './files.tsx'
@@ -25,7 +25,7 @@ const paste = (s: string): Cell[][] => {
 const guessable = (r: Cell[]) => guess(r.map(String), [], { types: [], statuses: [], fields: [], sprints: [], releases: [], can_manage: false, modules: [] }).includes('title')
 
 export function Import({ p, items, onClose }: { p: any; items: any[]; onClose: () => void }) {
-  const { data: ms = [] } = useGet('/members'), [step, setStep] = useState(0), [book, setBook] = useState<Book | null>(null), [sheet, setSheet] = useState(0), [at, setAt] = useState(0), [map, setMap] = useState<Target[]>([]), [order, setOrder] = useState<Record<number, Order>>({})
+  const ms = useStaff(), [step, setStep] = useState(0), [book, setBook] = useState<Book | null>(null), [sheet, setSheet] = useState(0), [at, setAt] = useState(0), [map, setMap] = useState<Target[]>([]), [order, setOrder] = useState<Record<number, Order>>({})
   const [st, setSt] = useState<Record<string, number>>({}), [who, setWho] = useState<Record<string, number | null>>({}), [skipSame, setSkip] = useState(true), [busy, setBusy] = useState(false), [done, setDone] = useState<{ id: number; n: number } | null>(null)
   const [src, setSrc] = useState<Source | 'file'>('file'), top = useRef<HTMLDivElement>(null); useEffect(() => { top.current?.closest('.sheet-body')?.scrollTo(0, 0); if (step) top.current?.focus({ preventScroll: true }) }, [step, done])
   const people = useMemo(() => p.people.filter((x: any) => x.role !== 'viewer').map((x: any) => ({ ...x, email: ms.find((m: any) => m.id === x.id)?.email })), [p, ms]), have = useMemo(() => new Set<string>(items.map(i => key(i.title))), [items])

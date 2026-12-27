@@ -18,7 +18,7 @@ export const isOwner = async (db: DB, u: { id: number; email: string }) => OWNER
 export const owners = async (t: DB) => OWNERS().length ? t.q('SELECT u.id,(SELECT org_id FROM memberships WHERE user_id=u.id ORDER BY org_id LIMIT 1) org_id FROM users u WHERE lower(u.email)=ANY($1) AND u.verified_at IS NOT NULL', [OWNERS()]) : []
 
 export async function standing(db: DB, org: number) {
-  const [o] = await db.q(`SELECT b.enabled AND NOT o.plan_exempt "on",o.plan_id,o.plan_until,o.plan_rate,(SELECT count(*)::int FROM memberships WHERE org_id=o.id) used FROM orgs o,billing b WHERE o.id=$1`, [org])
+  const [o] = await db.q(`SELECT b.enabled AND NOT o.plan_exempt "on",o.plan_id,o.plan_until,o.plan_rate,(SELECT count(*)::int FROM memberships WHERE org_id=o.id AND NOT guest) used FROM orgs o,billing b WHERE o.id=$1`, [org])
   const until = ms(o?.plan_until), state = stateOf(until, Date.now())
   if (!o?.on) return { on: false as const, state: 'free' as const, until: null, days: 0, used: o?.used ?? 0, people: Infinity, gb: ORG_GB, locked: false, plan: null, rate: 0, has: null, mods: null }
   const live = state === 'ok' || state === 'grace', [p] = await db.q('SELECT * FROM plans WHERE CASE WHEN $1::int IS NULL THEN free ELSE id=$1 END', [live ? o.plan_id : null])
@@ -28,7 +28,7 @@ export const FULL = 'Pelan ini sudah penuh. Naik taraf pelan untuk menambah oran
 // Dipanggil dalam tx: baris org dikunci supaya dua orang tidak boleh mengambil tempat terakhir serentak.
 export async function seat(t: DB, org: number, uid: number, fail: (n: 403, m: string) => never) {
   await t.q('SELECT 1 FROM orgs WHERE id=$1 FOR UPDATE', [org]); const s = await standing(t, org)
-  if (s.on && s.used >= s.people && !(await t.q('SELECT 1 FROM memberships WHERE org_id=$1 AND user_id=$2', [org, uid])).length) fail(403, 'Pelan syarikat ini sudah penuh. Minta admin naik taraf pelan dahulu.')
+  if (s.on && s.used >= s.people && !(await t.q('SELECT 1 FROM memberships WHERE org_id=$1 AND user_id=$2 AND NOT guest', [org, uid])).length) fail(403, 'Pelan syarikat ini sudah penuh. Minta admin naik taraf pelan dahulu.')
 }
 // Selepas tempoh tamat, syarikat yang melebihi had pelan percuma hanya boleh membaca, membayar dan mengurus ahli.
 const FREE_PATHS = /^\/api\/(auth|me|billing|platform|members|notifications|push|keys)(\/|$)/
@@ -148,7 +148,7 @@ export function billingRoutes(app: Hono<any>, bl: Billing, { fail, body, num, ad
     const u = admin(c), s = await standing(db, u.org_id); if (!s.on) return c.json({ on: false })
     const [f] = await db.q('SELECT coalesce(sum(f.size),0)::float8 used FROM files f LEFT JOIN items i ON i.id=f.item_id LEFT JOIN docs d ON d.id=f.doc_id JOIN projects p ON p.id=coalesce(i.project_id,d.project_id) WHERE p.org_id=$1', [u.org_id])
     return c.json({ on: true, state: s.state, until: s.until, days: s.days, locked: s.locked, people: s.people, used: s.used, gb: s.gb, bytes: f.used, plan: s.plan, sub: { plan_id: s.has, until: s.until, rate: s.rate }, phone: (await db.q('SELECT phone FROM users WHERE id=$1', [u.id]))[0].phone,
-      team: await db.q('SELECT u.id,u.name FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 ORDER BY u.id LIMIT 200', [u.org_id]), plans: await db.q('SELECT * FROM plans WHERE active OR id=$1 ORDER BY free DESC,month,id', [s.plan.id]), open: s.mods,
+      team: await db.q('SELECT u.id,u.name FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 AND NOT m.guest ORDER BY u.id LIMIT 200', [u.org_id]), plans: await db.q('SELECT * FROM plans WHERE active OR id=$1 ORDER BY free DESC,month,id', [s.plan.id]), open: s.mods,
       mods: (await db.q('SELECT m.*,x.until,x.rate FROM mods m LEFT JOIN org_mods x ON x.mod=m.key AND x.org_id=$1 WHERE m.active OR x.until IS NOT NULL', [u.org_id])).map(m => ({ ...m, until: ms(m.until) })).sort((a, b) => MODS.indexOf(a.key) - MODS.indexOf(b.key)), ways: await ways(await isOwner(db, u)),
       bills: await db.q(`SELECT ${BILL} FROM bills b WHERE b.org_id=$1 AND (b.state IN('paid','review','rejected') OR b.state='open' AND b.gateway IN('bank','link') AND b.created_at>now()-interval '7 days') ORDER BY b.id DESC LIMIT 60`, [u.org_id]) })
   })
@@ -213,7 +213,7 @@ export function billingRoutes(app: Hono<any>, bl: Billing, { fail, body, num, ad
       if (b.seller !== undefined) await t.q('UPDATE billing SET seller=$1', [b.seller]); if (b.exempt !== undefined) await t.q('UPDATE orgs SET plan_exempt=$2 WHERE id=$1', [u.org_id, b.exempt])
       if (b.enabled !== undefined) await t.q('UPDATE billing SET enabled=$1', [b.enabled])
       // Semua syarikat sedia ada diberi 30 hari pada pelan paling lengkap yang muat, supaya tiada sesiapa atau modul terkunci serta-merta.
-      if (b.enabled) for (const o of await t.q(`UPDATE orgs o SET plan_id=(SELECT id FROM plans WHERE NOT free AND active ORDER BY people<(SELECT count(*) FROM memberships m WHERE m.org_id=o.id),cardinality(mods) DESC,month LIMIT 1),plan_until=now()+interval '30 days',plan_rate=0 WHERE NOT plan_exempt AND plan_until IS NULL AND EXISTS(SELECT 1 FROM plans WHERE NOT free AND active) RETURNING id`)) await tell(t, o.id, 'Selaras kini ada pelan. Syarikat anda boleh guna semua seperti biasa selama 30 hari', 'bill-start:' + o.id)
+      if (b.enabled) for (const o of await t.q(`UPDATE orgs o SET plan_id=(SELECT id FROM plans WHERE NOT free AND active ORDER BY people<(SELECT count(*) FROM memberships m WHERE m.org_id=o.id AND NOT m.guest),cardinality(mods) DESC,month LIMIT 1),plan_until=now()+interval '30 days',plan_rate=0 WHERE NOT plan_exempt AND plan_until IS NULL AND EXISTS(SELECT 1 FROM plans WHERE NOT free AND active) RETURNING id`)) await tell(t, o.id, 'Selaras kini ada pelan. Syarikat anda boleh guna semua seperti biasa selama 30 hari', 'bill-start:' + o.id)
     }); return c.json({ ok: true })
   })
   const PLAN = z.object({ name: str(30).min(1, 'Nama wajib diisi'), month: sen, year: sen, people: z.number().int().min(1).max(100000), gb: z.number().int().min(1).max(100000), active: z.boolean(), mods: z.array(z.enum(MODS)).max(MODS.length) })

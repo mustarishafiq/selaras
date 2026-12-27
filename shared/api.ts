@@ -13,7 +13,7 @@ export const ITEM = {
   parent: null, sprint: null, release: null, start_date: '2027-01-04', due_date: '2027-01-08', points: 3, estimate_minutes: 240, spent_minutes: 90, labels: ['login'], blocked: null, approval_pending: false, fields: { Environment: 'Production' },
   created_at: '2027-01-02T03:10:00.000Z', updated_at: '2027-01-04T01:22:00.000Z', done_at: null,
 }
-const comment = { id: 7, text: 'Sudah diuji.', author: person, created_at: '2027-01-04T02:00:00.000Z' }
+const comment = { id: 7, text: 'Sudah diuji.', author: person, shared: false, created_at: '2027-01-04T02:00:00.000Z' }
 const WRITE: Par[] = [
   { name: 'title', type: 'string', about: 'Tajuk kerja' }, { name: 'description', type: 'string', about: 'Penerangan' }, { name: 'type', type: 'string', about: 'Salah satu jenis kerja project itu' },
   { name: 'status', type: 'string | number', about: 'Nama atau id status. Aliran kerja dan kelulusan project tetap dipatuhi' }, { name: 'priority', type: 'low | normal | high | urgent', about: 'Keutamaan' },
@@ -32,7 +32,7 @@ export const API: End[] = [
   { id: 'items-update', method: 'PATCH', path: '/items/{code}', title: 'Ubah kerja', about: 'Hantar hanya apa yang berubah. Kalau status itu perlukan kelulusan, status kekal dan approval_pending menjadi true.', body: WRITE, send: { status: 'Siap' }, back: { ...ITEM, status: { id: 5, name: 'Siap', category: 'done' }, done_at: '2027-01-05T08:00:00.000Z' } },
   { id: 'items-delete', method: 'DELETE', path: '/items/{code}', title: 'Padam kerja', about: 'Hanya untuk pencipta kerja, ketua project atau admin.', back: { ok: true } },
   { id: 'comments-list', method: 'GET', path: '/items/{code}/comments', title: 'Senarai komen', back: { data: [comment] } },
-  { id: 'comments-create', method: 'POST', path: '/items/{code}/comments', title: 'Tulis komen', body: [{ name: 'text', type: 'string', about: 'Isi komen', must: true }], send: { text: 'Sudah diuji.' }, back: comment, code: 201 },
+  { id: 'comments-create', method: 'POST', path: '/items/{code}/comments', title: 'Tulis komen', body: [{ name: 'text', type: 'string', about: 'Isi komen', must: true }, { name: 'shared', type: 'boolean', about: 'Tetamu project turut nampak komen ini' }], send: { text: 'Sudah diuji.' }, back: comment, code: 201 },
   { id: 'projects-list', method: 'GET', path: '/projects', title: 'Senarai project', back: { data: [{ ...project, archived: false }] } },
   { id: 'projects-get', method: 'GET', path: '/projects/{key}', title: 'Satu project', about: 'Termasuk jenis kerja, status, field, sprint, versi dan orang yang boleh ditugaskan.', back: { ...project, archived: false, types: ['Task', 'Bug'], statuses: [ITEM.status], fields: [{ id: 4, name: 'Environment', kind: 'select', required: false, options: ['Production', 'Staging'] }], sprints: [{ id: 2, name: 'Sprint 2', state: 'active' }], releases: [{ id: 1, name: '1.2.0', released_on: null }], people: [person] } },
   { id: 'members-list', method: 'GET', path: '/members', title: 'Senarai ahli', back: { data: [{ ...person, role: 'member' }] } },

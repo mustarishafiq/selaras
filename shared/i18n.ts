@@ -2,6 +2,51 @@
 // {0},{1} ialah nilai. "a||b" bermaksud tunggal||jamak ikut nilai {0}.
 export type Lang = 'ms' | 'en'
 export const EN: Record<string, string> = {
+  '{0} jemput anda ke project {1}': "{0} invited you to the {1} project",
+  '{0} dari {1} jemput anda melihat perkembangan project {2} dan memberi komen.': "{0} from {1} invited you to follow the {2} project and leave comments.",
+  'Buka project': "Open project",
+
+  'Siapa nampak komen ini': "Who sees this comment",
+  'Team sahaja': "Team only",
+  'Tetamu juga': "Guests too",
+  'Tetamu nampak': "Guests can see",
+  'Berhenti kongsi dengan tetamu': "Stop sharing with guests",
+  'Kongsi dengan tetamu': "Share with guests",
+  'Fail kini untuk team sahaja': "The file is now team only",
+  'Tetamu kini nampak fail ini': "Guests can now see this file",
+  'Komen dan fail team, kecuali yang anda kongsi': "Team comments and files, except those you share",
+  'Masa, sejarah, dokumen, laporan dan sprint': "Time, history, documents, reports and sprints",
+  'Project lain dan email staff': "Other projects and staff emails",
+  'Tajuk, penerangan, status, tarikh dan penerima': "Titles, descriptions, statuses, dates and assignees",
+  'Komen dan fail yang anda kongsi': "Comments and files you share",
+  'Boleh komen dan lampirkan fail': "They can comment and attach files",
+  'Tetamu': "Guests",
+  'Untuk client atau vendor di luar syarikat. Percuma, dan mereka hanya nampak project ini.': "For clients or vendors outside your company. Free, and they only see this project.",
+  'Email tetamu': "Guest's email",
+  'Link jemputan': "Invite link",
+  'Buang {0} dari project ini?': "Remove {0} from this project?",
+  'Mereka tidak boleh membukanya lagi. Komen mereka kekal.': "They can no longer open it. Their comments stay.",
+  'Tetamu dibuang': "Guest removed",
+  'Belum terima jemputan': "Invite not accepted yet",
+  'Batalkan jemputan {0}': "Cancel invite for {0}",
+  'Batalkan jemputan': "Cancel invite",
+  'Jemputan dibatalkan': "Invite cancelled",
+  'Tetamu tidak nampak': "Guests can't see",
+  'Maklumat tambahan yang dikongsi': "Extra details to share",
+  '{0} tetamu': "{0} guest||{0} guests",
+  'Tulis komen kepada team': "Write a comment to the team",
+  'Tetamu akan nampak komen ini': "Guests will see this comment",
+  'Nota untuk team sahaja': "A note for the team only",
+  'Lihat project {0}': "View the {0} project",
+  '{0} jemput anda sebagai tetamu, melalui {1}.': "{0} invited you as a guest, using {1}.",
+  'Akaun tetamu': "Guest account",
+  'Orang luar yang hanya nampak project yang disenaraikan. Jemput atau buang mereka di Tetapan project, bahagian Akses.': "People outside the company who only see the projects listed. Invite or remove them in the project settings, under Access.",
+  'Jadikan staff': "Make staff",
+  'Jadikan {0} staff?': "Make {0} staff?",
+  'Mereka akan nampak semua project terbuka dan dikira dalam pelan.': "They will see every open project and count towards your plan.",
+  'Mereka tidak boleh membuka mana-mana project lagi. Komen mereka kekal.': "They can no longer open any project. Their comments stay.",
+  'Tetamu project turut nampak komen ini': "Project guests also see this comment",
+
   'Satu project sahaja': "One project",
 
   'Semua kerja': "All work",
@@ -710,6 +755,15 @@ export const EN: Record<string, string> = {
 }
 // Teks yang dijana server (ralat, sejarah, alert). Disimpan dalam BM, diterjemah semasa paparan.
 export const SERVER: [string, string][] = Object.entries({
+
+  'Akaun tetamu tidak boleh membuka bahagian ini': "Guest accounts can't open this part",
+  'Syarikat boleh ada 100 tetamu sahaja': "A company can have only 100 guests",
+  '{0} jemput anda ke project {1}': "{0} invited you to the {1} project",
+  '{0} dari {1} jemput anda melihat perkembangan project {2} dan memberi komen.': "{0} from {1} invited you to follow the {2} project and leave comments.",
+  'Buka project': "Open project",
+  'kongsi dengan tetamu: {0}': "shared with guests: {0}",
+  'berhenti kongsi dengan tetamu: {0}': "stopped sharing with guests: {0}",
+
 
   'Pilih project dahulu': "Choose a project first",
   'Setiap orang boleh ada 10 link kalendar sahaja': "Each person can have 10 calendar links at most",
