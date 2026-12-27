@@ -2,6 +2,9 @@
 // {0},{1} ialah nilai. "a||b" bermaksud tunggal||jamak ikut nilai {0}.
 export type Lang = 'ms' | 'en'
 export const EN: Record<string, string> = {
+  'Selaras ialah perisian bebas di bawah AGPL-3.0.': "Selaras is free software under the AGPL-3.0.",
+  'Lihat kod sumber': "View source code",
+
   'Keputusan mesyuarat': "Decisions",
   'Perlu dipastikan': "To confirm",
 
@@ -953,6 +956,7 @@ export const EN: Record<string, string> = {
 }
 // Teks yang dijana server (ralat, sejarah, alert). Disimpan dalam BM, diterjemah semasa paparan.
 export const SERVER: [string, string][] = Object.entries({
+
 
   'Kunci AI ditolak oleh penyedia. Semak atau tukar kunci itu.': "The provider rejected the AI key. Check or replace it.",
   'Kredit pada akaun AI sudah habis. Tambah kredit di laman penyedia.': "The AI account has run out of credit. Add credit on the provider's site.",

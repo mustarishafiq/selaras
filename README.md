@@ -82,3 +82,11 @@ English is the default. Anyone can switch to Bahasa Melayu on the sign-in page o
 If Selaras is useful to you, you can support its development on Ko-fi.
 
 <a href="https://ko-fi.com/mustarishafiq"><img src="docs/images/ko-fi.png" alt="Support on Ko-fi" width="160"></a>
+
+## License
+
+Selaras is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+
+You can use, change and share it, including at work. If you change it and let other people use it over a network, you must offer those people the source code of your version under the same license. The link is on the account page, set by `SOURCE` in `web/src/account.tsx`.
+
+Copyright (C) 2026 mustarishafiq

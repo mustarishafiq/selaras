@@ -20,7 +20,7 @@ input:not([type=checkbox]),select,textarea{width:100%;min-height:44px;border:1.5
 .tenun{background:var(--paper);border-radius:16px;padding:1.100rem 1.200rem 1.300rem;margin-top:1.500rem;overflow:hidden}.tn-head,.tn-row{display:grid;grid-template-columns:minmax(100px,170px) repeat(14,minmax(0,1fr));align-items:center}.tn-head{font-size:.8rem;color:var(--mute);padding-bottom:.5rem}.tn-head span:not(:first-child){text-align:center;display:grid}.tn-head b{font-size:1.05rem;color:var(--ink);font-weight:660}.tn-head .we{opacity:.6}.tn-row{height:44px;position:relative}.tn-row>*{grid-row:1}.tn-row a{grid-column:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:.8rem;font-weight:560}.tn-row a:hover{text-decoration:underline}
 .thread{grid-column:2/-1;height:10px;border-radius:5px;background:color-mix(in srgb,var(--c) 24%,#fff);transform-origin:left;animation:draw .8s var(--d) cubic-bezier(.2,.8,.2,1) both}.knot{height:32px;margin:0 8%;border-radius:8px;background:var(--c);color:#fff;font-weight:700;z-index:1;box-shadow:0 0 0 3px var(--paper);animation:tie .4s calc(var(--d) + .35s) backwards;transition:transform .15s}.knot:hover{transform:scale(1.12)}.tn-none{padding:.6rem 0}
 @keyframes draw{from{transform:scaleX(0)}}@keyframes tie{from{transform:scale(0)}}
-.list{display:grid;gap:6px}.line{display:flex;align-items:center;gap:.8rem;background:var(--paper);border-radius:10px;padding:.55rem .9rem;min-height:58px}.line-main{flex:1;min-width:0;text-align:left;display:grid;padding:0}.line-main>span{font-weight:580;overflow-wrap:anywhere}button.line-main:hover>span{text-decoration:underline}.line-acts{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;justify-content:flex-end}.line.done .line-main>span{color:var(--mute);text-decoration:line-through}.amt{font-weight:640;font-variant-numeric:tabular-nums}.mini{min-height:32px!important;width:auto!important;padding:0 .4rem!important;font-size:.86rem}
+.list{display:grid;gap:6px}.line{display:flex;align-items:center;gap:.8rem;background:var(--paper);border-radius:10px;padding:.55rem .9rem;min-height:58px}.line-main{flex:1;min-width:0;text-align:left;display:grid;padding:0}.line-main>span{font-weight:580;overflow-wrap:anywhere}button.line-main:hover>span{text-decoration:underline}.line-acts{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;justify-content:flex-end}.line.done .line-main>span{color:var(--mute);text-decoration:line-through}.amt{font-weight:640;font-variant-numeric:tabular-nums}select.mini{min-height:32px!important;width:auto!important;padding:0 .4rem!important;font-size:.86rem}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:.8rem}.apps article{background:#FFF4D1;border-radius:12px;padding:.8rem 1rem 1rem}.apps .link{color:var(--ink);font-size:1.05rem}.approve{background:#FFF4D1;border-radius:12px;display:grid;gap:.7rem}.item .approve{padding:.9rem 1rem}.approve form{display:flex;gap:.5rem;flex-wrap:wrap}.approve input{flex:1 1 160px;width:auto}
 /* Project */
 .projects{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:1rem}.projects article{background:var(--paper);border-radius:14px;padding:1.100rem;display:grid;grid-template-columns:auto 1fr;gap:.9rem 1rem;align-items:center;cursor:pointer;transition:transform .18s}.projects article:hover{transform:translateY(-3px)}.projects progress,.projects footer{grid-column:1/-1}.projects footer{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;color:var(--mute);font-size:.9rem}
@@ -604,3 +604,29 @@ dialog .lk{padding:0;background:none}dialog .lk-buy>div,dialog .lk-ask{backgroun
 @media(max-width:560px){.ai-list{padding:0 .75rem}.ai-set{gap:.45rem}.ai-who{width:100%}.ai-who select{flex:1;max-width:none}.ai-dates{width:100%}.ai-dates .datebox{flex:1;min-width:0;padding:0 .4rem}.ai-use li{grid-template-columns:34px minmax(0,1fr) auto}.ai-hb{display:none}.ai-fix .btn{width:100%}}
 @media(max-width:700px){.p-head .ai-go{display:none}}@media(max-width:360px){.ai-ask .ch-seg svg{display:none}}
 .ai-models legend{font-weight:640;font-size:.92rem;padding:0;margin-bottom:.4rem}
+/* Gerakan. Masuk .2-.3s, keluar lebih pantas, dan semuanya padam bila phone atau komputer minta kurang gerakan. */
+@keyframes enter{from{opacity:0;translate:0 10px}}@keyframes fade-out{to{opacity:0}}@keyframes pop-out{to{opacity:0;transform:scale(.97)}}@keyframes side-out{to{transform:translateX(100%)}}@keyframes drop-out{to{transform:translateY(100%)}}@keyframes stretch{from{scale:0 1}}
+:where(.main>:not(.project),.project>:not(.tabs),.auth-form>:not(.auth-top),.settings>section,.dc-page){animation:enter .3s cubic-bezier(.2,.8,.2,1) backwards}
+:where(.shell){animation:fade .25s}:where(.project>.tabs,.sc-row,.sheet-body>:not(.loading,.sheet-foot),.bd-card>:not(.bd-wait)){animation:fade .22s backwards}
+:where(.talk,.subs,.notes,.say,.hits)>:where(li,button){animation:enter .22s backwards}
+.sheet.swap,.sheet.swap::backdrop{animation:none}.sheet.swap .sheet-in{animation:fade .2s}
+.sheet::backdrop{animation-duration:.2s}
+.bye{pointer-events:none!important;animation:pop-out .15s ease-in forwards!important}.bye *{animation:none!important;transition:none!important}.bye::backdrop{pointer-events:none;animation:fade-out .18s forwards!important}
+.bye.pop{animation-duration:.11s!important}
+.bye.bye-row{position:fixed;z-index:4;margin:0;animation:pop-out .16s ease-in forwards!important}
+@media(max-width:1024px){.bye.sheet{animation:side-out .19s cubic-bezier(.4,0,1,1) forwards!important}}
+@media(max-width:700px){.bye.sheet,.bye.pop{animation:drop-out .19s cubic-bezier(.4,0,1,1) forwards!important}}
+@supports selector(:popover-open){.toast{opacity:0;translate:0 14px;transition:opacity .18s,translate .18s,display .18s allow-discrete,overlay .18s allow-discrete}.toast:popover-open{opacity:1;translate:0 0}}
+.vt .main{view-transition-name:main}.vt .top{view-transition-name:top}.vt .tabbar{view-transition-name:tabbar}.vt .run-m .run{view-transition-name:run}.vt .toast:popover-open{view-transition-name:toast}
+::view-transition{pointer-events:none}::view-transition-group(*),::view-transition-new(*){animation:none}::view-transition-old(*){display:none}::view-transition-new(*){mix-blend-mode:normal}
+::view-transition-old(main){display:block;animation:fade-out .09s ease-in forwards;mix-blend-mode:normal;block-size:auto}
+/* Yang baru mula nampak selepas yang lama hampir hilang, supaya teksnya tak bertindih. */
+::view-transition-new(main){animation:fade .16s .08s backwards}
+.vt-tab .project>.p-head{view-transition-name:p-head}.vt-tab .project>.tabs{view-transition-name:p-tabs}
+.loading{animation:fade .2s .15s backwards}.loading.full{min-height:100dvh;align-items:center;padding:0}
+progress{transition:none}progress::-webkit-progress-value{transition:inline-size .4s cubic-bezier(.2,.8,.2,1)}
+.stackbar{transform-origin:left;animation:stretch .5s cubic-bezier(.2,.8,.2,1) backwards}
+.btn,.icon,.pill,.tabbar>*{transition:background .15s,scale .12s}:is(.btn,.icon,.tabbar>*):active:not(:disabled){scale:.95}
+@media(min-width:1025px){.shell{transition:grid-template-columns .22s cubic-bezier(.2,.8,.2,1)}.side{overflow-x:hidden}}
+:root{interpolate-size:allow-keywords}details::details-content{block-size:0;overflow:clip;overflow-clip-margin:6px;transition:block-size .22s cubic-bezier(.2,.8,.2,1),content-visibility .22s allow-discrete}details[open]::details-content{block-size:auto}
+.src{margin-top:1.4rem;font-size:.9rem}

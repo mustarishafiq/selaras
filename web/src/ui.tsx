@@ -1,9 +1,10 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
-import { createContext, useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react'
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { X, CalendarDays, ChevronDown, Lock, Ban, Clock3, Link2 } from 'lucide-react'
 import { PRIORITIES } from '../../shared/templates.ts'
 import { act, due, short, me, patchItem, setToast } from './lib.ts'
 import { DatePick } from './controls.tsx'
+import { leave, swapped } from './motion.ts'
 
 export const CloseCtx = createContext<() => void>(() => {})
 
@@ -26,7 +27,8 @@ export function Face({ name, id = 0, size = 28 }: { name?: string | null; id?: n
 }
 export function Sheet({ title, onClose, children, wide, small, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean; small?: boolean; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null), hid = useId()
-  useEffect(() => { const d = ref.current!, was = document.activeElement as HTMLElement; if (!d.open) d.showModal(); (d.contains(was) ? was : d).focus(); const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o } }, [])
+  useLayoutEffect(() => { const d = ref.current!, was = document.activeElement as HTMLElement; if (swapped()) d.classList.add('swap'); if (!d.open) d.showModal(); (d.contains(was) ? was : d).focus(); const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o } }, [])
+  useLayoutEffect(() => { const d = ref.current; return () => leave(d) }, [])
   return <dialog ref={ref} tabIndex={-1} className={'sheet' + (wide ? ' wide' : small ? ' small' : '')} aria-labelledby={hid} onCancel={e => { e.preventDefault(); onClose() }} onMouseDown={e => { if (e.target === ref.current) onClose() }}>
     <div className="sheet-in"><header><h2 id={hid}>{title}</h2><button className="icon" onClick={onClose} aria-label={T('Tutup')}><X /></button></header><div className="sheet-body"><CloseCtx.Provider value={onClose}>{children}</CloseCtx.Provider></div>{foot && <footer>{foot}</footer>}</div>
   </dialog>
@@ -35,13 +37,13 @@ export function Toasts() {
   const [t, set] = useState<{ text: string; bad?: boolean; undo?: () => void; k: number } | null>(null)
   useEffect(() => { setToast((text, bad, undo) => set({ text, bad, undo, k: Date.now() })) }, [])
   useEffect(() => { if (t) { const x = setTimeout(() => set(null), t.undo ? 9000 : t.bad ? 6000 : 3000); return () => clearTimeout(x) } }, [t])
-  const el = useRef<HTMLDivElement>(null)
+  const el = useRef<HTMLDivElement>(null), was = useRef(t), s = t ?? was.current; if (t) was.current = t
   // popover supaya mesej kekal di atas dialog yang terbuka
   useEffect(() => { const e = el.current as any; if (!e?.showPopover) return; if (e.matches(':popover-open')) e.hidePopover(); if (t) e.showPopover() }, [t])
-  return <div ref={el} popover="manual" className={'toast' + (t?.bad ? ' bad' : '')} role="status">{t?.text}{t?.undo && <button onClick={() => { t.undo!(); set(null) }}>{T('Undo')}</button>}</div>
+  return <div ref={el} popover="manual" className={'toast' + (s?.bad ? ' bad' : '')} role="status">{s?.text}{s?.undo && <button disabled={!t} onClick={() => { s.undo!(); set(null) }}>{T('Undo')}</button>}</div>
 }
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><Weave seed={title} color="#9FD9CE" size={64} /><h3>{title}</h3>{children}</div>
-export const Loading = () => <div className="loading" role="status" aria-label={T('Memuatkan')}><i /><i /><i /><i /></div>
+export const Loading = ({ full }: { full?: boolean }) => <div className={full ? 'loading full' : 'loading'} role="status" aria-label={T('Memuatkan')}><i /><i /><i /><i /></div>
 export const Problem = ({ e }: { e: any }) => <Empty title={e.status === 404 ? T('Tidak dijumpai') : T('Tak dapat dimuatkan')}><p>{TS(e.message)}</p></Empty>
 
 type P = { statuses: any[]; people: any[]; can_write: boolean }

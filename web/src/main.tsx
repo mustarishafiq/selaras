@@ -1,8 +1,8 @@
 import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Link, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
+import { Link, Redirect, Route, Router, Switch, useLocation, useSearch } from 'wouter'
 import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Timer, Search as SearchI, UserRound, Users, Menu as MenuI, CalendarRange, Palmtree, UserCog, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Building2, Languages, Settings2, Smartphone, ChevronRight, Crown } from 'lucide-react'
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
@@ -25,6 +25,7 @@ import { TimerBar } from './time.tsx'
 import { midway, Start } from './start.tsx'
 import { Held } from './held.tsx'
 import { LockDot } from './lock.tsx'
+import { aroundNav, glide } from './motion.ts'
 
 const HolidayPage = lazy(() => import('./holidays.tsx').then(m => ({ default: m.HolidayPage }))), Account = lazy(() => import('./account.tsx').then(m => ({ default: m.Account }))), Reset = lazy(() => import('./account.tsx').then(m => ({ default: m.Reset })))
 const Auth = lazy(() => import('./auth.tsx').then(m => ({ default: m.Auth }))), Join = lazy(() => import('./auth.tsx').then(m => ({ default: m.Join })))
@@ -49,12 +50,12 @@ function App() {
   if (error && !u) return error.status === 0 || error.status >= 502 ? <Offline /> : <Problem e={error} />
   if (u && u.held == null && !u.gate && path === '/mula') return u.role === 'admin' && (u.fresh || midway()) ? <Start /> : <Redirect to="/" replace />
   if (u?.fresh && u.held == null && path === '/' && !location.search && !sessionStorage.getItem('ke')) return <Redirect to="/mula" replace />
-  return u ? u.held != null ? <Held u={u} /> : u.gate ? <TwoGate u={u} /> : <Shell u={u} /> : <Loading />
+  return u ? u.held != null ? <Held u={u} /> : u.gate ? <TwoGate u={u} /> : <Shell u={u} /> : <Loading full />
 }
 // Tetamu dengan satu project terus masuk ke project itu.
 function GuestHome() { const { data } = useGet('/projects'), l = data?.filter((p: any) => !p.archived); return !l ? <Loading /> : l.length === 1 ? <Redirect to={`/p/${l[0].id}`} replace /> : <Redirect to="/project" replace /> }
 function Shell({ u }: { u: any }) {
-  const gst = !!u.guest
+  const gst = !!u.guest, body = useRef<HTMLElement>(null)
   const [path, go] = useLocation(), search = useSearch(), sp = new URLSearchParams(search), kid = Number(sp.get('kerja')) || null
   const [add, setAdd] = useState<number | true | { title: string; description: string } | null>(null), [phone, setPhone] = useState(false), [np, setNp] = useState(false), [bell, setBell] = useState(false), [more, setMore] = useState(false), [mini, setMini] = useState(localStorage.getItem('mini') === '1'), [find, setFind] = useState('')
   const { data: ps = [] } = useGet('/projects'), { data: ns = [] } = useGet('/notifications', 30_000), { data: vs } = useGet(gst ? null : '/views', 60_000), pins = (vs?.views ?? []).filter((v: any) => v.pinned), at = path === '/cari' ? sp.get('v') : null, unread = ns.filter((n: any) => !n.read_at).length
@@ -69,6 +70,7 @@ function Shell({ u }: { u: any }) {
   // Dari notification, menu ikon app, dan Kongsi pada phone.
   useEffect(() => { resume(u.id).then(() => qc.invalidateQueries({ queryKey: ['/push'] })); const f = () => setPhone(true); addEventListener('phone', f); return () => removeEventListener('phone', f) }, [])
   useEffect(() => { badge(unread) }, [unread])
+  useEffect(() => body.current ? glide(body.current) : undefined, [swap])
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const f = (e: MessageEvent) => { if (e.data?.alert) qc.invalidateQueries({ queryKey: ['/notifications'] }); if (!e.data?.buka) return; e.ports[0]?.postMessage(1); const q = new URL(e.data.buka, location.origin), id = Number(q.searchParams.get('kerja')), o = Number(q.searchParams.get('org')); qc.invalidateQueries(); if (id && (!o || o === u.org_id)) { setBell(false); open(id) } else go(q.pathname + q.search) }
@@ -106,7 +108,7 @@ function Shell({ u }: { u: any }) {
       <Menu className="side-me" label={T('Menu akaun')} items={acc} trigger={<><Face name={u.name} id={u.id} size={34} /><span>{u.name}<small>{u.email}</small></span><ChevronsUpDown /></>} /></aside>
     <header className="top"><Link href="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Selaras</Link>{!gst && <Link href="/cari" className="icon" aria-label={T('Cari')}><SearchI /></Link>}{bellB}</header>
     {!gst && <div className="run-m"><TimerBar open={open} /></div>}
-    <main className="main"><Strips /><PlanStrip /><Suspense fallback={<Loading />}><Switch>{gst && <Route path="/"><GuestHome /></Route>}{gst && <Route path={/^\/(pantau|permohonan|cari|masa|cuti|dokumen-api|ahli|syarikat|pemilik|resit)(\/|$)/}><Redirect to="/" replace /></Route>}
+    <main className="main" ref={body}><Strips /><PlanStrip /><Suspense fallback={<Loading />}><Switch>{gst && <Route path="/"><GuestHome /></Route>}{gst && <Route path={/^\/(pantau|permohonan|cari|masa|cuti|dokumen-api|ahli|syarikat|pemilik|resit)(\/|$)/}><Redirect to="/" replace /></Route>}
       <Route path="/"><Home open={open} /></Route><Route path="/project"><Projects create={() => setNp(true)} /></Route><Route path="/pantau"><Boards open={open} /></Route><Route path="/jadual"><SchedulePage open={open} /></Route><Route path="/permohonan"><Requests /></Route><Route path="/cari"><Search open={open} /></Route><Route path="/masa"><TimePage open={open} /></Route><Route path="/cuti"><HolidayPage /></Route><Route path="/akaun"><Account /></Route><Route path="/dokumen-api"><ApiDoc /></Route><Route path="/ahli"><People /></Route><Route path="/resit/:id">{p => <Receipt id={p.id} />}</Route><Route path="/pemilik/:tab?">{p => <OwnerPage tab={p.tab} />}</Route><Route path="/syarikat/:ch?">{p => <Company ch={p.ch} />}</Route>
       <Route path="/p/:id/:view?">{(r: any) => <ProjectPage key={r.id} id={+r.id} view={r.view} open={open} create={setAdd} />}</Route><Route><Empty title={T('Halaman tidak dijumpai')} /></Route></Switch></Suspense></main>
     <nav className="tabbar" aria-label="Menu">{(gst ? [PROJ] : [MAIN[0], PROJ]).map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined}><I />{l}</Link>)}{write && <button className="plus" aria-label={T('Kerja baru')} onClick={() => setAdd(here ?? true)}><Plus /></button>}<Link href="/jadual" aria-current={on('/jadual') ? 'page' : undefined}><CalendarRange />{T('Jadual')}</Link><button aria-current={['/masa', '/pantau', '/permohonan', '/ahli', '/cuti', '/syarikat', '/pemilik', '/akaun'].some(on) ? 'page' : undefined} onClick={() => setMore(true)}><MenuI />{T('Lagi')}</button></nav>
@@ -119,4 +121,4 @@ function Shell({ u }: { u: any }) {
   </div>
 }
 start()
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><Suspense fallback={<Loading />}><App /></Suspense><Asker /><Toasts /></QueryClientProvider>)
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><Router aroundNav={aroundNav}><Suspense fallback={<Loading full />}><App /></Suspense><Asker /><Toasts /></Router></QueryClientProvider>)

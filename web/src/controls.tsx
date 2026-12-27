@@ -5,10 +5,12 @@ import { CalendarDays, Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { T } from './i18n.ts'
 import { addDays, DAYS, dow, me, MONTHS, short } from './lib.ts'
 import { CloseCtx, Sheet } from './ui.tsx'
+import { leave } from './motion.ts'
 
 // Kotak terapung: di sebelah butang pada desktop, panel bawah pada phone.
 export function Pop({ at, onClose, label, className = '', children }: { at: HTMLElement; onClose: () => void; label: string; className?: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDivElement>(null), gone = useRef(false), bye = () => { if (!gone.current) leave(ref.current); gone.current = true }
+  useLayoutEffect(() => bye, [])
   useLayoutEffect(() => {
     const e = ref.current!; e.showPopover()
     if (innerWidth > 700) { const r = at.getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight; e.style.left = `${Math.max(8, r.left + w > innerWidth - 24 ? r.right - w : r.left)}px`; e.style.top = `${r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : Math.max(8, Math.min(r.bottom + 6, innerHeight - h - 8))}px` }
@@ -18,7 +20,7 @@ export function Pop({ at, onClose, label, className = '', children }: { at: HTML
     addEventListener('resize', onClose); if (innerWidth > 700) addEventListener('scroll', off, true)
     return () => { removeEventListener('resize', onClose); removeEventListener('scroll', off, true) }
   }, [])
-  return createPortal(<div ref={ref} popover="auto" role="dialog" aria-label={label} className={'pop ' + className} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose() }}>{children}</div>, at.closest('dialog') ?? document.body)
+  return createPortal(<div ref={ref} popover="auto" role="dialog" aria-label={label} className={'pop ' + className} onBeforeToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') bye() }} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose() }}>{children}</div>, at.closest('dialog') ?? document.body)
 }
 // Klik luar menutup kotak dahulu, jadi klik pada butang yang sama tidak patut membukanya semula.
 export function usePop() {
