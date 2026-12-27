@@ -14,6 +14,7 @@ import { createPush, pushRoutes, type Push } from './push.ts'
 import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
+import { createScan, Down, VIRUS, type Scan } from './scan.ts'
 import { HELD, heldPath } from './orgs.ts'
 import { barred, billingRoutes, createBilling, FULL, isOwner, LOCKED, NOMOD, payPublic, shut, standing, type Billing } from './billing.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
@@ -264,7 +265,7 @@ export async function createProject(db: DB, u: User, b: { name: string; key: str
   return p
 }
 
-export function createApp(db: DB, { mail, files = store(), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }), push = createPush(db, { url }), billing = createBilling(db, { url }) }: { mail?: Mailer; files?: Store; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks; push?: Push; billing?: Billing } = {}) {
+export function createApp(db: DB, { mail, files = store(), scan = createScan(db, files, { addr: '' }), google, url = process.env.APP_URL, wa = createWa(db, { url }), tg = createTg(db, { url }), hooks = createHooks(db, { url }), push = createPush(db, { url }), billing = createBilling(db, { url }) }: { mail?: Mailer; files?: Store; scan?: Scan; google?: Google; url?: string; wa?: Wa; tg?: Tg; hooks?: Hooks; push?: Push; billing?: Billing } = {}) {
   const app = new Hono<Env>()
   app.use(secureHeaders())
   // API awam guna kunci sendiri dan tidak pernah membaca cookie, jadi ia berada di luar semakan CSRF.
@@ -360,7 +361,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const { fresh, recent } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
-  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, owner: await isOwner(db, u), plan: await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, owner: await isOwner(db, u), plan: await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
   app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
     const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
@@ -639,7 +640,7 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
       comments: await db.q('SELECT c.*,u.name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE item_id=$1 ORDER BY c.id', [i.id]),
       activity: await db.q('SELECT a.*,u.name FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE item_id=$1 ORDER BY a.id DESC LIMIT 100', [i.id]),
       times: await db.q('SELECT w.id,w.user_id,w.day,w.mins,w.note,u.name FROM worklogs w LEFT JOIN users u ON u.id=w.user_id WHERE w.item_id=$1 ORDER BY w.day DESC,w.id DESC', [i.id]),
-      files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
+      files: await db.q('SELECT f.id,f.name,f.mime,f.size,f.scan,f.user_id,f.created_at,u.name by_name FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.item_id=$1 ORDER BY f.id', [i.id]),
       dev: await db.q(`SELECT x.id,x.kind,x.ref,x.title,x.url,x.state,x.author,x.at,r.kind host,r.name repo FROM code_refs x JOIN repos r ON r.id=x.repo_id WHERE x.item_id=$1 ORDER BY x.at DESC,x.id DESC LIMIT 100`, [i.id]),
       following: (await db.q('SELECT 1 FROM followers WHERE item_id=$1 AND user_id=$2', [i.id, u.id])).length > 0 })
   })
@@ -671,9 +672,14 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
     const f = await files.save(c.req.raw.body!).catch(e => { if (e instanceof TooBig) return big(); throw e })
     try {
       if (!f.size) fail(400, 'Fail kosong')
+      let state: string | null = null
+      if (scan.on) try {
+        const virus = await scan.check(f.key); state = 'ok'
+        if (virus) { console.error(`Virus ditolak: ${virus}`); await db.q(`INSERT INTO notifications(org_id,user_id,item_id,kind,text,dedupe) SELECT org_id,user_id,$2,'security',$3,'virus-up:'||$4::text||':'||user_id FROM memberships WHERE org_id=$1 AND role='admin' AND user_id<>$5 ON CONFLICT(dedupe) DO NOTHING`, [u.org_id, iid, `${u.name} cuba muat naik fail bervirus: ${nm}`, `${u.id}:${today()}:${nm}`, u.id]); fail(400, VIRUS(nm)) }
+      } catch (e) { if (state) throw e; if (!(e instanceof Down)) console.error('Semakan fail gagal:', e); state = 'wait' }
       return c.json(await db.tx(async t => {
         await t.q('SELECT 1 FROM orgs WHERE id=$1 FOR UPDATE', [u.org_id]); await room(t, f.size)
-        const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,mime,size', [iid, u.id, nm, mimeOf(nm), f.size, f.key])
+        const [r] = await t.q('INSERT INTO files(item_id,user_id,name,mime,size,key,scan,scanned_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7::text=\'ok\' THEN now() END) RETURNING id,name,mime,size,scan', [iid, u.id, nm, mimeOf(nm), f.size, f.key, state])
         await t.q('UPDATE items SET updated_at=now() WHERE id=$1', [iid]); await log(t, iid, u.id, `lampirkan ${nm}`); return r
       }))
     } catch (e) { await files.remove(f.key); throw e }
@@ -681,9 +687,11 @@ export function createApp(db: DB, { mail, files = store(), google, url = process
   const fileRow = async (u: User, fid: number) => (await db.q(`SELECT f.*,p.lead_id,${visible(u)} seen FROM files f JOIN items i ON i.id=f.item_id JOIN projects p ON p.id=i.project_id WHERE f.id=$1 AND (${visible(u)} OR (p.org_id=$2 AND p.intake AND i.reporter_id=$3 AND f.user_id=$3))`, [fid, u.org_id, u.id]))[0] ?? fail(404, 'Fail tidak dijumpai')
   app.get('/api/files/:id', async c => {
     const f = await fileRow(c.get('user'), num(c)), inline = f.mime !== 'application/octet-stream' && !c.req.query('download')
+    if (f.scan === 'bad') fail(403, 'Fail ini mengandungi virus dan tidak boleh dibuka'); if (f.scan === 'wait' && scan.on) fail(409, 'Fail ini sedang disemak untuk virus. Cuba semula sebentar lagi.')
     const s = await files.open(f.key).catch(() => { console.error(`Fail ${f.id} tiada pada disk`); return fail(404, 'Fail tidak dijumpai') })
     return c.body(s, 200, { 'content-type': f.mime, 'content-length': String(f.size), 'cache-control': 'private, max-age=3600', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, x => '%' + x.charCodeAt(0).toString(16))}` })
   })
+  app.get('/api/platform/scan', async c => await isOwner(db, c.get('user')) ? c.json(await scan.status()) : fail(403, 'Halaman ini untuk pemilik platform sahaja'))
   app.delete('/api/files/:id', async c => {
     const u = c.get('user'), f = await fileRow(u, num(c)); if (!f.seen || u.role === 'viewer') fail(403, 'Akaun anda hanya boleh melihat')
     if (f.user_id !== u.id && u.role !== 'admin' && f.lead_id !== u.id) fail(403, 'Hanya orang yang lampirkan, ketua atau admin boleh padam fail')

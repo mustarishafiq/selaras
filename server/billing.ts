@@ -15,7 +15,7 @@ const KINDS: Kind[] = ['billplz', 'bayarcash', 'senangpay', 'securepay', 'bank',
 // Hanya email yang sudah disahkan boleh menjadi pemilik, supaya mendaftar dengan email orang lain tidak memberi akses.
 const OWNERS = () => (process.env.PLATFORM_ADMINS ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean)
 export const isOwner = async (db: DB, u: { id: number; email: string }) => OWNERS().includes(u.email.toLowerCase()) && !!(await db.q('SELECT 1 FROM users WHERE id=$1 AND verified_at IS NOT NULL', [u.id])).length
-const owners = async (t: DB) => OWNERS().length ? t.q('SELECT u.id,(SELECT org_id FROM memberships WHERE user_id=u.id ORDER BY org_id LIMIT 1) org_id FROM users u WHERE lower(u.email)=ANY($1) AND u.verified_at IS NOT NULL', [OWNERS()]) : []
+export const owners = async (t: DB) => OWNERS().length ? t.q('SELECT u.id,(SELECT org_id FROM memberships WHERE user_id=u.id ORDER BY org_id LIMIT 1) org_id FROM users u WHERE lower(u.email)=ANY($1) AND u.verified_at IS NOT NULL', [OWNERS()]) : []
 
 export async function standing(db: DB, org: number) {
   const [o] = await db.q(`SELECT b.enabled AND NOT o.plan_exempt "on",o.plan_id,o.plan_until,o.plan_rate,(SELECT count(*)::int FROM memberships WHERE org_id=o.id) used FROM orgs o,billing b WHERE o.id=$1`, [org])

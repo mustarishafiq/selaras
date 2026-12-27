@@ -34,6 +34,7 @@ DATABASE_URL=postgres://... COOKIE_SECURE=1 npm start
 | `ALLOW_PRIVATE_WEBHOOKS=1` | Benarkan webhook ke `http://` dan rangkaian dalaman. Jangan hidupkan untuk SaaS |
 | `META_GRAPH_VERSION` | Versi Graph API Meta, asal `v26.0` |
 | `FILES_DIR` | Folder lampiran, asal `.data/files` |
+| `CLAMAV` | Alamat ClamAV untuk semakan virus, contohnya `/var/run/clamav/clamd.ctl`. Kosong bermaksud tiada semakan |
 | `MAX_FILE_MB`, `ORG_STORAGE_GB` | Had setiap fail (25) dan setiap syarikat (5) |
 
 Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin boleh tekan **Hantar email ujian** di Tetapan > Email.
@@ -207,6 +208,30 @@ Tandatangani dengan kunci dalam tetapan link itu, ikut format [Standard Webhooks
 
 Tab **Pelanggan** menyenaraikan semua syarikat dengan pelan, bilangan ahli dan ruang fail. Dari situ pemilik boleh melanjutkan tempoh, menukar pelan, memberi guna tanpa had, atau menggantung akaun. Syarikat yang digantung tidak boleh dibuka oleh ahlinya, API serta alert berhenti, dan data kekal. Pemilik tidak nampak project atau kerja syarikat lain, dan setiap tindakan direkod.
 
+## Semakan virus
+
+Lampiran disemak dengan [ClamAV](https://www.clamav.net) pada server anda sendiri, jadi fail tidak dihantar ke pihak luar. Pada Ubuntu atau Debian:
+
+```sh
+sudo apt install clamav-daemon clamav-freshclam
+
+# Had saiz mesti melebihi MAX_FILE_MB. Tetapan kedua mengelakkan RAM berganda semasa senarai virus dikemas kini.
+sudo sed -i '/^StreamMaxLength/d; /^ConcurrentDatabaseReload/d' /etc/clamav/clamd.conf
+printf 'StreamMaxLength 60M\nConcurrentDatabaseReload no\n' | sudo tee -a /etc/clamav/clamd.conf
+
+sudo systemctl enable --now clamav-freshclam   # muat turun senarai virus, tunggu siap
+sudo systemctl enable clamav-daemon && sudo systemctl restart clamav-daemon
+```
+
+Kemudian isi `CLAMAV=/var/run/clamav/clamd.ctl` dalam `.env` dan mulakan semula Selaras. Statusnya ada di **Urus platform**, tab **Pelan**.
+
+- ClamAV menggunakan lebih kurang 1 GB RAM (diukur dengan ClamAV 1.5.5 dan senarai virus Disember 2026). Tanpa `ConcurrentDatabaseReload no`, ia boleh berganda semasa kemas kini. ClamAV sendiri mengesyorkan server dengan 3 hingga 4 GB RAM.
+- Fail bervirus ditolak semasa dimuat naik, dan admin syarikat diberitahu.
+- Kalau ClamAV tidak menjawab, fail baru disimpan tetapi tidak boleh dibuka sehingga ia disemak. Pemilik diberitahu selepas 10 minit.
+- Fail lama disemak di belakang selepas ClamAV dihidupkan. Yang bervirus dikunci, bukan dibuang.
+- Tiada antivirus yang mengesan semua virus. Fail ZIP berkata laluan tidak dapat diperiksa.
+- ClamAV pada server lain: guna `CLAMAV=alamat:3310`. Sambungan itu tidak disulitkan, jadi guna dalam rangkaian dalaman sahaja.
+
 ## Akses
 
 - Project private hanya boleh dilihat admin syarikat, ketua project dan orang terpilih.
@@ -216,4 +241,4 @@ Tab **Pelanggan** menyenaraikan semua syarikat dengan pelan, bilangan ahli dan r
 
 ## Belum ada
 
-Imbasan virus untuk lampiran, dan had cubaan login yang dikongsi antara beberapa server.
+Had cubaan login yang dikongsi antara beberapa server.

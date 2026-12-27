@@ -1,6 +1,7 @@
 import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { addDays, openDb, today, type DB } from '../server/db.ts'
+import { createScan } from '../server/scan.ts'
 import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runRepeats } from '../server/repeats.ts'
@@ -270,6 +271,28 @@ test('fail: akses, paparan selamat, had, dan dibersihkan bila kerja dipadam', as
   assert.equal((await raw(B, 'GET', `/files/${pic.id}`)).status, 404); assert.equal((await raw(C, 'GET', `/files/${pic.id}`)).status, 404); assert.equal((await raw(C, 'DELETE', `/files/${pic.id}`)).status, 404)
   assert.equal((await up(A, 'kosong.txt', '')).status, 400); assert.equal((await up(A, 'besar.bin', new Uint8Array(26 * 1048576))).status, 413); assert.equal(readdirSync(dir).length, 2)
   assert.equal((await admin('GET', `/items/${i.id}`)).files.length, 2); await admin('DELETE', `/items/${i.id}`); await files.sweep(db); assert.equal(readdirSync(dir).length, 0)
+})
+test('virus: tolak semasa muat naik, kunci semasa ClamAV mati, dan semak fail lama', async () => {
+  // Pelayan yang bercakap protokol clamd: panjang 4 bait, data, dan 0 di hujung.
+  let hang = false; const srv = createServer(s => {
+    let b: Buffer = Buffer.alloc(0), done = false; s.on('error', () => {}); s.on('data', (d: Buffer) => {
+      b = Buffer.concat([b, d]); if (done) return; if (b.toString('latin1').startsWith('zVERSION\0')) { done = true; return void s.end('ClamAV 1.5.5/28222/Sat Dec 26 07:24:00 2026\0') }
+      let at = 'zINSTREAM\0'.length, body = ''; while (b.length >= at + 4) { const n = b.readUInt32BE(at); if (!n) { done = true; return void s.end(hang ? '' : body.includes('JAHAT') ? 'stream: Uji.Jahat-1 FOUND\0' : 'stream: OK\0') } if (b.length < at + 4 + n) return; body += b.subarray(at + 4, at + 4 + n).toString('latin1'); at += 4 + n }
+    })
+  }); await new Promise<void>(r => srv.listen(0, '127.0.0.1', r)); const addr = '127.0.0.1:' + (srv.address() as any).port, scan = createScan(db, files, { addr }), dead = createScan(db, files, { addr: '127.0.0.1:1' }), was = app
+  try {
+    await joinOrg('virus@x.test'); const A = await cookieOf('a@x.test'), V = await cookieOf('virus@x.test'), i = await admin('POST', `/projects/${(await mk('umum', 'VIR')).id}/items`, { title: 'Virus' }), up = (n: string, b: any, c = A) => raw(c, 'POST', `/items/${i.id}/files?name=${n}`, b), notes = async (t: string) => (await db.q('SELECT count(*)::int n FROM notifications WHERE text=$1', [t]))[0].n, state = async (id: number) => (await db.q('SELECT scan FROM files WHERE id=$1', [id]))[0].scan
+    const old: any = await (await up('lama.txt', 'JAHAT')).json(), fine: any = await (await up('biasa.txt', 'ok')).json(); assert.equal(await state(old.id), null); assert.equal((await admin('GET', '/me')).scan, false)
+    app = createApp(db, { mail, files, scan, url: 'https://kerja.test' }); const n0 = readdirSync(dir).length
+    const r = await up('resit.pdf', 'x'.repeat(3e6) + 'JAHAT', V); assert.equal(r.status, 400); assert.equal((await r.json() as any).error, 'Virus dikesan dalam resit.pdf. Fail tidak disimpan.'); assert.equal(readdirSync(dir).length, n0); assert.ok((await db.q("SELECT count(*)::int n FROM notifications WHERE text LIKE '%cuba muat naik fail bervirus: resit.pdf' AND user_id=$1", [adminId]))[0].n === 1)
+    const ok: any = await (await up('bersih.bin', new Uint8Array(5e6))).json(); assert.equal(ok.scan, 'ok'); assert.equal((await raw(A, 'GET', `/files/${ok.id}`)).status, 200)
+    // Fail lama disemak di belakang: yang bervirus dikunci, bukan dibuang.
+    assert.equal((await raw(A, 'GET', `/files/${old.id}`)).status, 200); await scan.tick(); assert.equal(await state(old.id), 'bad'); assert.equal(await state(fine.id), 'ok'); assert.equal((await raw(A, 'GET', `/files/${old.id}?download=1`)).status, 403); assert.equal(await notes('Virus dikesan dalam lama.txt. Fail itu dikunci'), 1); assert.equal((await raw(A, 'DELETE', `/files/${old.id}`)).status, 200)
+    // ClamAV mati, atau menutup sambungan tanpa jawapan: fail disimpan tetapi belum boleh dibuka.
+    app = createApp(db, { mail, files, scan: dead, url: 'https://kerja.test' }); const w: any = await (await up('tunggu.txt', 'baik')).json(); assert.equal(w.scan, 'wait'); assert.equal((await raw(A, 'GET', `/files/${w.id}`)).status, 409); await dead.tick(); assert.equal(await state(w.id), 'wait'); assert.equal((await dead.status()).ok, false)
+    hang = true; await assert.rejects(scan.check((await db.q('SELECT key FROM files WHERE id=$1', [w.id]))[0].key)); hang = false; const s = await scan.status(); assert.equal(s.ok, true); assert.equal(s.engine, 'ClamAV 1.5.5'); assert.ok(s.signed)
+    app = createApp(db, { mail, files, scan, url: 'https://kerja.test' }); await scan.tick(); assert.equal((await raw(A, 'GET', `/files/${w.id}`)).status, 200); assert.equal((await raw(A, 'GET', '/platform/scan')).status, 403)
+  } finally { app = was; srv.close() }
 })
 test('pemohon boleh lampirkan resit pada permohonan sendiri tanpa akses project', async () => {
   const w = await joinOrg('mohon@x.test'), p = await mk('finance', 'RST', 'private'), B = await cookieOf('mohon@x.test'), { forms } = await w('GET', '/requests'), f = forms.find((x: any) => x.id === p.id)

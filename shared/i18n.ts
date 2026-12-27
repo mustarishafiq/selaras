@@ -2,6 +2,20 @@
 // {0},{1} ialah nilai. "a||b" bermaksud tunggal||jamak ikut nilai {0}.
 export type Lang = 'ms' | 'en'
 export const EN: Record<string, string> = {
+  'Virus dikesan': "Virus found",
+  'Sedang disemak': "Being checked",
+  'Menyemak virus dalam {0}': "Checking {0} for viruses",
+  'Semakan virus': "Virus scanning",
+  'Belum dipasang. Ikut langkah Semakan virus dalam README untuk pasang ClamAV pada server.': "Not installed. Follow the Virus scanning steps in the README to install ClamAV on the server.",
+  'ClamAV tidak menjawab. Fail baru dikunci sehingga ia hidup semula.': "ClamAV isn't responding. New files stay locked until it's back.",
+  'Senarai virus sudah lama, kali terakhir {0}. Semak freshclam pada server.': "The virus list is out of date, last updated {0}. Check freshclam on the server.",
+  'Setiap fail disemak semasa dimuat naik.': "Every file is checked as it's uploaded.",
+  'Senarai virus {0}': "Virus list from {0}",
+  '{0} fail menunggu': "{0} file waiting||{0} files waiting",
+  '{0} fail dikunci kerana virus': "{0} file locked for a virus||{0} files locked for a virus",
+  'Mati': "Off",
+  'Perlu disemak': "Needs a look",
+
   'Pelanggan':'Customers','{0} digantung': "{0} is suspended",
   'Buat masa ini tiada siapa boleh masuk. Data syarikat anda masih disimpan.': "No one can use it for now. Your company's data is still kept.",
   'Buka syarikat lain': "Open another company",
@@ -342,6 +356,13 @@ export const EN: Record<string, string> = {
 }
 // Teks yang dijana server (ralat, sejarah, alert). Disimpan dalam BM, diterjemah semasa paparan.
 export const SERVER: [string, string][] = Object.entries({
+  'Virus dikesan dalam {0}. Fail tidak disimpan.': "Virus found in {0}. The file wasn't saved.",
+  'Virus dikesan dalam {0}. Fail itu dikunci': "Virus found in {0}. The file is locked",
+  '{0} cuba muat naik fail bervirus: {1}': "{0} tried to upload an infected file: {1}",
+  'Fail ini mengandungi virus dan tidak boleh dibuka': "This file contains a virus and can't be opened",
+  'Fail ini sedang disemak untuk virus. Cuba semula sebentar lagi.': "This file is being checked for viruses. Try again shortly.",
+  'ClamAV tidak menjawab. Fail baru menunggu untuk disemak': "ClamAV isn't responding. New files are waiting to be checked",
+
   'Akaun syarikat ini digantung': "This company's account is suspended",
   'Akaun syarikat digantung: {0}': "Company account suspended: {0}",
   'Akaun syarikat dibuka semula': "Company account reopened",

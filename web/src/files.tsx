@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Paperclip, Trash2, UploadCloud, X } from 'lucide-react'
+import { Download, LoaderCircle, Paperclip, ShieldAlert, Trash2, UploadCloud, X } from 'lucide-react'
 import { T, TS } from './i18n.ts'
 import { ask } from './controls.tsx'
 import { act, me, qc, toast } from './lib.ts'
@@ -38,10 +38,10 @@ export function Files({ i, write, manage }: { i: any; write: boolean; manage: bo
   }, [write])
   if (!write && !i.files.length) return null
   return <section className={'files' + (over ? ' over' : '')}><h3>{T('Fail')} {i.files.length > 0 && <small>{i.files.length}</small>}</h3>
-    {i.files.length > 0 && <ul>{i.files.map((f: any) => { const url = `/api/files/${f.id}`, pic = f.mime.startsWith('image/'); return <li key={f.id}>
-      <a href={url} target="_blank" rel="noreferrer" title={f.name}><span className="thumb">{pic ? <img src={url} alt="" loading="lazy" /> : <Badge name={f.name} />}</span><span className="fname">{f.name}</span></a>
-      <div><small>{size(f.size)}{f.by_name && `, ${f.by_name}`}</small><a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={async () => { if (await ask(T('Padam fail ini?'), T('Padam'), f.name)) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
-    {write && <button type="button" className="drop" disabled={!!up} onClick={() => box.current!.click()}>{up ? <><i style={{ width: `${up.n * 100}%` }} /><span>{T('Muat naik {0}', up.name)}</span></> : over ? <><UploadCloud /><span>{T('Lepaskan fail di sini')}</span></> : <><UploadCloud /><span><b>{T('Tambah fail')}</b><small>{T('Seret, tampal atau pilih fail. Had {0} MB setiap satu.', me().max_mb)}</small></span></>}</button>}
+    {i.files.length > 0 && <ul>{i.files.map((f: any) => { const url = `/api/files/${f.id}`, shut = f.scan === 'bad' ? 'bad' : f.scan === 'wait' && me().scan ? 'wait' : '', pic = !shut && f.mime.startsWith('image/'); return <li key={f.id} className={shut}>
+      {shut ? <span className="fshut" title={f.name}><span className="thumb">{shut === 'bad' ? <ShieldAlert /> : <LoaderCircle className="spin" />}</span><span className="fname">{f.name}</span></span> : <a href={url} target="_blank" rel="noreferrer" title={f.name}><span className="thumb">{pic ? <img src={url} alt="" loading="lazy" /> : <Badge name={f.name} />}</span><span className="fname">{f.name}</span></a>}
+      <div><small>{shut === 'bad' ? T('Virus dikesan') : shut ? T('Sedang disemak') : <>{size(f.size)}{f.by_name && `, ${f.by_name}`}</>}</small>{!shut && <a className="icon" href={url + '?download=1'} download aria-label={T('Muat turun {0}', f.name)}><Download /></a>}{write && (manage || f.user_id === me().id) && <button className="icon" aria-label={T('Padam fail {0}', f.name)} onClick={async () => { if (await ask(T('Padam fail ini?'), T('Padam'), f.name)) act('DELETE', `/files/${f.id}`) }}><Trash2 /></button>}</div></li> })}</ul>}
+    {write && <button type="button" className="drop" disabled={!!up} onClick={() => box.current!.click()}>{up ? <><i style={{ width: `${up.n * 100}%` }} /><span>{up.n >= 1 && me().scan ? T('Menyemak virus dalam {0}', up.name) : T('Muat naik {0}', up.name)}</span></> : over ? <><UploadCloud /><span>{T('Lepaskan fail di sini')}</span></> : <><UploadCloud /><span><b>{T('Tambah fail')}</b><small>{T('Seret, tampal atau pilih fail. Had {0} MB setiap satu.', me().max_mb)}</small></span></>}</button>}
     <input ref={box} type="file" multiple hidden onChange={e => { add([...e.target.files!]); e.target.value = '' }} /></section>
 }
 // Pilih fail sebelum kerja wujud (borang permohonan dan kerja baru).

@@ -176,6 +176,10 @@ INSERT INTO mods(key,month,year) VALUES('time',1900,19000),('report',1500,15000)
 CREATE TABLE IF NOT EXISTS org_mods(org_id int NOT NULL REFERENCES orgs ON DELETE CASCADE, mod text NOT NULL REFERENCES mods, until timestamptz NOT NULL, rate float8 NOT NULL DEFAULT 0, PRIMARY KEY(org_id,mod));
 ALTER TABLE bills ALTER COLUMN plan_id DROP NOT NULL;
 ALTER TABLE bills ADD COLUMN IF NOT EXISTS mods jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE files ADD COLUMN IF NOT EXISTS scan text CHECK(scan IN('wait','ok','bad'));
+ALTER TABLE files ADD COLUMN IF NOT EXISTS virus text;
+ALTER TABLE files ADD COLUMN IF NOT EXISTS scanned_at timestamptz;
+CREATE INDEX IF NOT EXISTS files_scan ON files(id) WHERE scan IS NULL OR scan='wait';
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS held_at timestamptz;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS held_why text NOT NULL DEFAULT '';
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS seen_at timestamptz;
