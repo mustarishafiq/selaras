@@ -6,6 +6,7 @@ import { createApp } from '../server/app.ts'
 import { runAlerts } from '../server/alerts.ts'
 import { runTimed } from '../server/rules.ts'
 import { sweepDocs } from '../server/docs.ts'
+import { fake, fakeLog } from './pull.fake.ts'
 import { runRepeats } from '../server/repeats.ts'
 import { createTg, type Tg } from '../server/tg.ts'
 import { createWa, type Wa } from '../server/wa.ts'
@@ -875,4 +876,20 @@ test('dokumen: akses, giliran menyunting, konflik, versi, susunan, gambar dan ke
   await as(M, 'DELETE', `/docs/${b}`, undefined, 403); await admin('DELETE', `/docs/${b}`); await admin('GET', `/docs/${b}`, undefined, 404); assert.equal((await admin('GET', D)).find((x: any) => x.id === c).parent_id, a); assert.equal((await admin('GET', `${D}/gone`)).length, 1); await admin('POST', `/docs/${b}/back`, {}); await admin('GET', `/docs/${b}`)
   await admin('DELETE', `/docs/${a}`); await db.q("UPDATE docs SET gone_at=now()-interval '31 days' WHERE id=$1", [a]); await sweepDocs(db); assert.equal((await db.q('SELECT 1 FROM files WHERE id=$1', [f.id])).length, 0); await admin('POST', `/docs/${a}/back`, {}, 404)
   await admin('PATCH', `/projects/${p.id}`, { archived: true }); await admin('PATCH', `/docs/${c}`, { rev: 2, title: 'x' }, 400)
+})
+
+test('import terus: Jira, Trello dan Asana, status baru, komen asal dan pembatalan', async () => {
+  const g = createApp(db, { mail, files, url: 'https://kerja.test', pull: fake }), A = await cookieOf('a@x.test'), O = await cookieOf('c@x.test'), as = async (m: string, p: string, b?: any, want = 200, ck = A) => { const r = await g.request('/api' + p, { method: m, headers: { 'content-type': 'application/json', cookie: ck, origin: 'http://localhost' }, body: b && JSON.stringify(b) }), j: any = await r.json(); assert.equal(r.status, want, `${m} ${p} ${JSON.stringify(j)}`); return j }
+  const p = await mk('umum', 'PUL'), P = `/projects/${p.id}/pull`, J = { source: 'jira', site: 'https://Contoh.atlassian.net/jira', email: 'a@x.test', token: 'rahsia-token' }
+  for (const site of ['localhost', '127.0.0.1', 'jahat.test', 'atlassian.net', 'x.atlassian.net.jahat.test', 'jahat.test#.atlassian.net', 'a@b.atlassian.net']) await as('POST', P, { ...J, site }, 400)
+  await as('POST', P, J, 404, O); await as('POST', P, { ...J, board: 'APP" OR 1=1' }, 400); const n = await as('POST', P, { ...J, token: 'salah-token' }, 400); assert.match(n.error, /^Jira menolak token/)
+  assert.deepEqual((await as('POST', P, J)).map((x: any) => x.id), ['APP', 'OPS']); fakeLog.length = 0; const j = await as('POST', P, { ...J, board: 'APP' }); assert.ok(fakeLog.every(x => x.url.startsWith('https://contoh.atlassian.net/rest/api/3/') && !x.url.includes('rahsia')))
+  assert.equal(j.rows.length, 4); assert.deepEqual(j.cats, { 'Code review': 'doing', Backlog: 'todo', Released: 'done' }); assert.equal(j.said[0][0].who, 'Sarah Lee'); assert.equal(j.rows[1][2], 'Guna PIN.\n\n- iOS\n- Android\n\nhttps://contoh.atlassian.net/browse/APP-1'); assert.deepEqual([j.rows[1][7], j.rows[1][8], j.rows[1][9], j.rows[1][10], j.rows[2][12]], ['2026-12-20', '2026-12-30', 5, 1.5, 'APP-1'])
+  const t = await as('POST', P, { source: 'trello', key: 'kunci-api', token: 'rahsia-token', board: '65a1b2c30000000000000000' }); assert.deepEqual(t.rows.slice(1).map((r: any) => [r[1], r[3]]), [['Poster utama', 'Reka bentuk'], ['Logo betul', 'Done'], ['Tarikh betul', 'Reka bentuk'], ['Video pendek', 'Idea'], ['Senarai tetamu', 'Done']]); assert.equal(t.rows[0].at(-1), 'Saluran'); assert.equal(t.rows[1].at(-1), 'Instagram'); assert.equal(t.rows[1][8], '2026-12-30')
+  const s = await as('POST', P, { source: 'asana', token: 'rahsia-token', board: '900' }); assert.deepEqual(s.rows.slice(1).map((r: any) => [r[1], r[3], r[12]]), [['Tulis siaran media', 'Minggu ini', null], ['Tempah dewan', 'Minggu ini', null], ['Semak ejaan', 'Done', '11']]); assert.deepEqual(s.rows[0].slice(-2), ['Priority', 'Bajet'])
+  // Import dengan status baru dan komen: penulis asal kekal, dan semuanya hilang bila dibatalkan.
+  const I = `/projects/${p.id}/import`, row = { title: 'Skrin', status_id: -1, said: [{ who: 'Sarah Lee', at: '2026-11-02T02:00:00.000Z', text: 'Lulus' }] }; await as('POST', I, { rows: [row] }, 400); await as('POST', I, { rows: [row], statuses: [{ name: p.statuses[0].name.toUpperCase(), category: 'todo' }] }, 400)
+  const im = await as('POST', I, { from: 'jira', statuses: [{ name: 'Semakan kod', category: 'doing' }], rows: [row] }), now = await admin('GET', `/projects/${p.id}`), cats = now.statuses.map((x: any) => x.category); assert.deepEqual(cats, [...cats].sort((a, b) => ['todo', 'doing', 'done'].indexOf(a) - ['todo', 'doing', 'done'].indexOf(b)))
+  const i = await admin('GET', `/items/${(await admin('GET', `/projects/${p.id}/items`))[0].id}`); assert.equal(i.status_name, 'Semakan kod'); assert.deepEqual([i.comments[0].name, i.comments[0].user_id], ['Sarah Lee', null]); assert.ok(i.activity.some((x: any) => x.text === 'import kerja ini daripada Jira')); assert.equal((await admin('GET', I)).touched, 0)
+  await admin('DELETE', `${I}/${im.id}`); assert.equal((await admin('GET', `/projects/${p.id}`)).statuses.length, p.statuses.length)
 })

@@ -56,10 +56,10 @@ export const key = (v: Cell | undefined) => norm(v) || String(v ?? '').trim()
 const PRIO: [RegExp, number][] = [[/^(segera|urgent|highest|critical|blocker|kritikal|sangat tinggi|p0|p1)$/, 3], [/^(tinggi|high|major|p2)$/, 2], [/^(biasa|medium|normal|sederhana|p3)$/, 1], [/^(rendah|low|lowest|minor|trivial|p4|p5)$/, 0]]
 const DONE = /^(siap|done|completed?|selesai|closed?|resolved|finish(ed)?|tutup|dah siap|sudah siap|100)$/, DOING = /^(in progress|doing|sedang.*|dalam proses|wip|on ?going|in review|review|testing|started|dalam tindakan|berjalan|separuh.*)$/
 export const locked = (p: P) => !p.can_manage && p.statuses.some(s => s.needs_approval || s.next_ids)
-export function guessStatus(v: string, p: P): number {
+export function guessStatus(v: string, p: P, cat?: string): number {
   const s = norm(v), hit = p.statuses.find(x => norm(x.name) === s); if (locked(p)) return p.statuses[0].id; if (hit) return hit.id
   const by = (c: string, last?: boolean) => { const l = p.statuses.filter(x => x.category === c); return (last ? l.at(-1) : l[0])?.id }
-  return (DONE.test(s) ? by('done', true) : DOING.test(s) ? by('doing') : undefined) ?? p.statuses[0].id
+  return (cat === 'done' ? by('done', true) : cat === 'doing' ? by('doing') : undefined) ?? (DONE.test(s) ? by('done', true) : DOING.test(s) ? by('doing') : undefined) ?? p.statuses[0].id
 }
 export function guessPerson(v: string, people: Person[]): number | null {
   const raw = v.trim().toLowerCase(), s = norm(v); if (!s) return null
@@ -68,6 +68,7 @@ export function guessPerson(v: string, people: Person[]): number | null {
 }
 export type Setup = { map: Target[]; order: Record<number, Order>; status: Record<string, number>; person: Record<string, number | null>; skipSame: boolean }
 export type Note = { k: string; n: number; a?: string }
+export const doneish = (v: string) => DONE.test(norm(v)) ? 'done' : DOING.test(norm(v)) ? 'doing' : 'todo'
 export type Row = { title: string; line: number; description?: string; type?: string; status_id?: number; priority?: number; assignee_id?: number | null; start_date?: string | null; due_date?: string | null; points?: number; estimate?: number; labels?: string[]; blocked?: string; sprint_id?: number; release_id?: number; created?: string; done?: string; parent?: number; vals: Record<string, any> }
 export function build(head: string[], body: Cell[][], p: P, s: Setup, have: Set<string>, prios: readonly string[], today: string) {
   const notes = new Map<string, Note>(), note = (k: string, a?: string, n = 1) => { const id = k + '|' + (a ?? ''), x = notes.get(id); if (x) x.n += n; else notes.set(id, { k, n, a }) }

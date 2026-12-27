@@ -85,6 +85,8 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS repeat_id int REFERENCES repeats ON D
 CREATE INDEX IF NOT EXISTS items_repeat ON items(repeat_id) WHERE repeat_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS imports(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, fields jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE items ADD COLUMN IF NOT EXISTS import_id int REFERENCES imports ON DELETE SET NULL;
+ALTER TABLE imports ADD COLUMN IF NOT EXISTS statuses jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS author text;
 CREATE INDEX IF NOT EXISTS items_import ON items(import_id) WHERE import_id IS NOT NULL;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS estimate int;
 CREATE TABLE IF NOT EXISTS worklogs(id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, item_id int NOT NULL REFERENCES items ON DELETE CASCADE, user_id int REFERENCES users ON DELETE SET NULL, day date NOT NULL, mins int NOT NULL CHECK(mins>0), note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());

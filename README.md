@@ -214,8 +214,11 @@ Setiap kerja boleh ada anggaran masa. Orang rekod masa sebenar dengan timer, den
 
 ## Import dan export
 
-Menu tiga titik pada project. Semuanya dibaca dalam browser; hanya kerja yang dipadankan dihantar ke server.
+Menu tiga titik pada project, **Import kerja**. Fail dibaca dalam browser; hanya kerja yang dipadankan dihantar ke server.
 
+- Terus dari Jira Cloud, Trello atau Asana dengan token anda sendiri, atau fail JSON dari Trello. Server membaca kerja sekali sahaja, dan token tidak disimpan. Jira Server dan Data Center: guna fail export.
+- Dari sistem itu, yang masuk ialah tajuk, penerangan, status, penerima, tarikh, label, subtask dan senarai semak. Komen masuk dari Jira dan Trello dengan nama penulis asal. Lampiran tidak dibawa; pautan ke kerja asal ada dalam penerangan.
+- Status yang tiada boleh dipadankan dengan status sedia ada, atau dicipta (admin dan ketua project).
 - Import .xlsx, .csv atau teks yang ditampal, sehingga 2,000 kerja sekali. Semua masuk atau tiada langsung, dan boleh dibatalkan dalam 24 jam.
 - Hanya admin dan ketua project boleh cipta field atau pilihan baru melalui import. Untuk staff, project yang ada aliran kelulusan sentiasa bermula di status pertama.
 - Automation tidak dijalankan. Setiap penerima dapat satu alert ringkas, dan kerja yang memang sudah lewat semasa import tidak dihantar alert lewat.
