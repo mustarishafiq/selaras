@@ -12,6 +12,7 @@ import { API, EVENT_NAMES } from '../shared/api.ts'
 import { plan, push } from '../shared/plan.ts'
 import { EN, serverText, SERVER, TPL, translate } from '../shared/i18n.ts'
 import { contrast, palette } from '../web/src/theme.ts'
+import { codeOf, STARTERS } from '../shared/starters.ts'
 import { TEMPLATES, VIEWS, PRIORITIES } from '../shared/templates.ts'
 const same = new Set(['Task', 'Feature', 'Bug', 'Epic', 'Backlog', 'Review', 'Testing', 'Environment', 'Production', 'Staging', 'Development', 'IT & software', 'Marketing', 'Finance', 'HR', 'Support', 'Operations', 'Content', 'Design', 'Event', 'Facebook', 'Instagram', 'TikTok', 'Website', 'Onboarding', 'Ticket', 'Vendor', 'Sprint'])
 test('semua teks antara muka ada terjemahan Inggeris', () => {
@@ -20,6 +21,7 @@ test('semua teks antara muka ada terjemahan Inggeris', () => {
   for (const m of (readFileSync('server/mail.ts', 'utf8') + readFileSync('server/wa.ts', 'utf8') + readFileSync('shared/wa.ts', 'utf8')).matchAll(/\btr\('([^']*)'/g)) if (!Object.hasOwn(EN, m[1])) miss.add(m[1])
   for (const s of ['Ralat', 'Alert sudah hidup pada peranti ini.', ...Object.values(EVENT_NAMES), ...API.flatMap(e => [e.title, e.about, ...[...e.query ?? [], ...e.body ?? []].map(p => p.about)])]) if (s && !Object.hasOwn(EN, s)) miss.add(s)
   for (const s of [...VIEWS.map(v => v[1]), ...PRIORITIES]) if (!Object.hasOwn(EN, s) && !same.has(s)) miss.add(s)
+  for (const l of Object.values(STARTERS)) for (const s of l) if (!Object.hasOwn(TPL, s)) miss.add(s)
   for (const t of TEMPLATES) for (const s of [t.name, t.about, t.itemName, ...t.types, ...t.statuses.map(x => x.name), ...t.fields.flatMap(f => [f.name, ...f.options ?? []])]) if (!Object.hasOwn(TPL, s) && !same.has(s)) miss.add(s)
   assert.deepEqual([...miss], [])
 })
@@ -145,4 +147,9 @@ test('alamat SMTP dalaman ditolak, teks Telegram selamat', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '2002:a00:1::']) assert.equal(isPublic(ip), false, ip)
   for (const ip of ['142.250.4.108', '2404:6800:4003:c00::6c']) assert.equal(isPublic(ip), true, ip)
   assert.equal(tgText(k => k, 'A & B', [{ text: 'Kerja <b>', href: 'https://x/?a=1&b="2"' }], '/'), '<b>Selaras, A &amp; B</b>\n\n<a href="https://x/?a=1&amp;b=&quot;2&quot;">Kerja &lt;b&gt;</a>')
+})
+
+test('panduan mula: cadangan ada bagi setiap template yang boleh terima, dan kod daripada nama', () => {
+  for (const t of TEMPLATES) assert.equal(!!STARTERS[t.id], !t.fields.some(f => f.required), t.id)
+  assert.deepEqual(['Website Baru', 'Finance', '7 Kedai', 'IT & software', '!!'].map(codeOf), ['WB', 'FINA', 'K', 'IS', ''])
 })

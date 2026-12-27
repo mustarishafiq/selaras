@@ -64,6 +64,12 @@ Cara paling mudah: salin `.env.example` ke `.env` dan isi. Selepas itu admin bol
 - `web/src` antara muka
 - `test` ujian API: `npm test`, atau dengan PostgreSQL kosong: `TEST_DATABASE_URL=... npm test`
 
+## Panduan mula
+
+Admin syarikat baru terus dibawa ke panduan: pilih team, tulis kerja pertama, dan jemput orang. Setiap team mendapat project sendiri daripada templatenya. Panduan boleh dilangkau, dan bahasanya ikut pilihan orang itu.
+
+Selepas itu **Langkah mula** muncul di Kerja saya. Admin, staff dan akaun lihat sahaja mendapat langkah yang berbeza. Tanda siap dikira daripada data sebenar, dan setiap orang boleh menutup senarainya sendiri. Ahli yang sudah ada sebelum fungsi ini tidak melihatnya.
+
 ## Log masuk
 
 - **PIN email** 6 nombor, sah 10 minit, 5 cubaan, sekali guna, dan hanya pada browser yang memintanya. Perlu email.

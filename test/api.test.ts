@@ -778,3 +778,18 @@ test('Pelan: had orang, bayaran melalui gateway, tempoh ihsan dan kunci baca sah
   await boss('DELETE', `/platform/orgs/${co.id}/hold`); await c('GET', '/projects'); assert.equal((await c('GET', '/me')).held, null); assert.equal(await v1(), 200)
   await boss('PATCH', '/platform', { enabled: false }); delete process.env.PLATFORM_ADMINS
 })
+
+test('panduan mula: project dan kerja pertama dibuat sekali, dan langkah dikira daripada data', async () => {
+  const B = client(); await B('POST', '/auth/signup', { name: 'Baru', email: 'mula@x.test', password: 'rahsia123', workspace: 'Kedai Mula' }); assert.equal((await B('GET', '/me')).fresh, true)
+  const done = async (f: any) => { const g = await f('GET', '/guide'); return g.on ? g.steps.filter((s: any) => s.done).map((s: any) => s.key).join() : 'off' }; assert.equal(await done(B), '')
+  await B('POST', '/guide/start', { lang: 'ms', teams: [] }, 400); await B('POST', '/guide/start', { lang: 'ms', teams: [{ template: 'tiada', name: 'X' }] }, 400)
+  // Kerja untuk Finance gagal kerana jumlah wajib, jadi tiada apa pun disimpan.
+  await B('POST', '/guide/start', { lang: 'ms', teams: [{ template: 'umum', name: 'Satu' }, { template: 'finance', name: 'Dua', tasks: [{ title: 'Tol' }] }] }, 400); assert.equal((await B('GET', '/projects')).length, 0)
+  const r = await B('POST', '/guide/start', { lang: 'en', teams: [{ template: 'umum', name: 'Kedai Mula', tasks: [{ title: 'Satu' }, { title: 'Dua', due_date: '2099-01-02' }] }, { template: 'finance', name: 'Kewangan Mula' }, { template: 'it', name: '7' }] })
+  assert.deepEqual(r.map((p: any) => p.key), ['KM', 'KM2', 'IT']); assert.equal((await B('GET', `/projects/${r[0].id}`)).statuses[0].name, 'To do'); assert.equal((await B('GET', '/home')).mine.length, 2)
+  await B('POST', '/guide/start', { lang: 'ms', teams: [{ template: 'umum', name: 'Lagi' }] }, 409); assert.equal((await B('GET', '/me')).fresh, false); assert.equal(await done(B), 'project,task,due')
+  const { token } = await B('POST', '/invites', { email: 'mula2@x.test', role: 'member' }); assert.equal(await done(B), 'project,task,due,invite')
+  const M = client(); await M('POST', `/invites/${token}/accept`, { name: 'Rakan', password: 'rahsia123' }); assert.equal((await M('GET', '/me')).fresh, false); assert.equal(await done(M), ''); await M('POST', '/guide/start', { lang: 'ms', teams: [{ template: 'umum', name: 'X' }] }, 403)
+  await M('POST', `/items/${(await B('GET', '/home')).mine[0].id}/comments`, { body: 'hai' }); await M('PATCH', '/me', { theme: '#007f6d' }); assert.equal(await done(M), 'work,theme')
+  await B('PATCH', '/guide', { state: 'off' }); assert.equal(await done(B), 'off'); assert.equal(await done(M), 'work,theme')
+})

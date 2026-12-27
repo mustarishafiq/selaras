@@ -2,7 +2,7 @@ import { lang, setLang, chosen, T, TS, TT } from './i18n.ts'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Link, Route, Switch, useLocation, useSearch } from 'wouter'
+import { Link, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
 import { Bell, Eye, FolderKanban, Home as HomeI, Inbox, LogOut, Plus, Timer, Search as SearchI, Users, Menu as MenuI, CalendarRange, Palmtree, UserCog, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, Building2, Languages, Settings2, Smartphone, ChevronRight, Crown } from 'lucide-react'
 import '@fontsource-variable/anek-latin/wdth.css'
 import './style.css'
@@ -21,6 +21,7 @@ import { Offline, openPhone, Strips } from './phone.tsx'
 import { PlanStrip, Receipt } from './plan.tsx'
 import { badge, installed, resume, start } from './push.ts'
 import { TimerBar } from './time.tsx'
+import { midway, Start } from './start.tsx'
 import { Held } from './held.tsx'
 import { LockDot } from './lock.tsx'
 
@@ -43,6 +44,8 @@ function App() {
   if (path === '/daftar') return <Join />
   if (error?.status === 401) return <Auth />
   if (error && !u) return error.status === 0 || error.status >= 502 ? <Offline /> : <Problem e={error} />
+  if (u && u.held == null && path === '/mula') return u.role === 'admin' && (u.fresh || midway()) ? <Start /> : <Redirect to="/" replace />
+  if (u?.fresh && u.held == null && path === '/' && !location.search && !sessionStorage.getItem('ke')) return <Redirect to="/mula" replace />
   return u ? u.held != null ? <Held u={u} /> : <Shell u={u} /> : <Loading />
 }
 function Shell({ u }: { u: any }) {

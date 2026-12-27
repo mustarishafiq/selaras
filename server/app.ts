@@ -15,6 +15,7 @@ import { createHooks, hookRoutes, type Hooks } from './webhooks.ts'
 import { authRoutes, makeUser, proven, settle, type Google } from './auth.ts'
 import { repeatRoutes } from './repeats.ts'
 import { createScan, Down, VIRUS, type Scan } from './scan.ts'
+import { guideRoutes, isNew } from './guide.ts'
 import { HELD, heldPath } from './orgs.ts'
 import { barred, billingRoutes, createBilling, FULL, isOwner, LOCKED, NOMOD, payPublic, shut, standing, type Billing } from './billing.ts'
 import { createWa, waPublic, waRoutes, type Wa } from './wa.ts'
@@ -361,7 +362,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
   const { fresh, recent } = secured()
   const admin = (c: Context<Env>) => { const u = c.get('user'); if (u.role !== 'admin') fail(403, 'Hanya admin boleh buat ini'); return u }
 
-  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, owner: await isOwner(db, u), plan: await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
+  app.get('/api/me', async c => { const u = c.get('user'); return c.json({ ...u, today: today(), mail_on: !!mail && (mail.on || !!await mail.own(u.org_id)), max_mb: MAX_MB, scan: scan.on, fresh: await isNew(db, u), owner: await isOwner(db, u), plan: await (async () => { const s = await standing(db, u.org_id); return s.on ? { state: s.state, days: s.days, until: s.until, locked: s.locked, name: s.plan.name, full: s.used >= s.people, mods: s.mods } : null })(), ...await calendar(db, u.org_id), orgs: await db.q('SELECT o.id,o.name FROM orgs o JOIN memberships m ON m.org_id=o.id WHERE m.user_id=$1 ORDER BY o.name', [u.id]) }) })
   app.patch('/api/me', async c => { const b = await body(c, z.object({ lang: z.enum(['ms', 'en']), mail: z.enum(['important', 'all', 'off']), wa: z.enum(['important', 'all', 'off']), name, theme: z.string().regex(/^#[0-9a-f]{6}$/i, 'Warna tidak sah').nullable() }).partial()); await db.q('UPDATE users SET lang=coalesce($1,lang),mail=coalesce($2,mail),name=coalesce($3,name),theme=CASE WHEN $4 THEN $5 ELSE theme END,wa=coalesce($7,wa) WHERE id=$6', [b.lang ?? null, b.mail ?? null, b.name ?? null, b.theme !== undefined, b.theme ?? null, c.get('user').id, b.wa ?? null]); return c.json({ ok: true }) })
   app.post('/api/me/password', async c => {
     const u = c.get('user'), b = await body(c, z.object({ current: z.string().max(200).optional(), password })); limit('pw:' + u.id)
@@ -524,6 +525,7 @@ export function createApp(db: DB, { mail, files = store(), scan = createScan(db,
   app.patch('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'), b = await body(c, z.object({ enabled: z.boolean() })); await db.q('UPDATE rules SET enabled=$1 WHERE id=$2 AND project_id=$3', [b.enabled, num(c, 'rid'), p.id]); return c.json({ ok: true }) })
   app.delete('/api/projects/:id/rules/:rid', async c => { const p = await project(db, c.get('user'), num(c), 'manage'); await db.q('DELETE FROM rules WHERE id=$1 AND project_id=$2', [num(c, 'rid'), p.id]); return c.json({ ok: true }) })
 
+  guideRoutes(app, { db, fail, body, admin, name, create: createProject, item: createItem })
   sprintRoutes(app, { db, fail, body, num, project, calendar })
   keyRoutes(app, { db, fail, body, num, admin, recent }); billingRoutes(app, billing, { fail, body, num, admin, limit, recent }); hookRoutes(app, { db, hooks, fail, body, num, admin }); pushRoutes(app, { db, push, fail, body, num, limit, sid: c => sha(getCookie(c, 'sid') ?? '') })
   waRoutes(app, waKit); tgRoutes(app, { db, tg, fail, body, limit }); mailRoutes(app, { db, mail, fail, body, limit })
