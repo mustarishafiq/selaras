@@ -9,7 +9,7 @@ IT, marketing, finance, HR, support and operations, in one place. English and Ba
 
 <a href="https://ko-fi.com/mustarishafiq"><img src="docs/images/ko-fi.png" alt="Support on Ko-fi" width="160"></a>
 
-![A tour of Selaras: moving a card, rescheduling on the timeline, and planning an event with the AI assistant](docs/images/tour.gif)
+![A tour of Selaras: moving a card, opening a task, filtering, rescheduling on the timeline, and planning an event with the AI assistant](docs/images/tour.gif)
 
 [Watch the video in full quality](docs/images/tour.mp4). The wait for the AI draft is sped up.
 
