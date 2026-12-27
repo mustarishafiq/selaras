@@ -2,6 +2,45 @@
 // {0},{1} ialah nilai. "a||b" bermaksud tunggal||jamak ikut nilai {0}.
 export type Lang = 'ms' | 'en'
 export const EN: Record<string, string> = {
+  '{0} lampiran': "{0} attachment||{0} attachments",
+  '{0} dokumen': "{0} doc||{0} docs",
+
+  'Muat turun bermula. Lihat dalam senarai muat turun browser anda.': "Download started. Check your browser's downloads.",
+  'Simpan salinan semua data anda': "Keep a copy of all your data",
+  'Satu fail ZIP yang boleh dibuka tanpa Selaras. Data ini milik anda, jadi ambil bila-bila masa.': "One ZIP file you can open without Selaras. It's your data, so take it any time.",
+  'Lampiran': "Attachments",
+  'Apa yang disertakan': "What to include",
+  'Semua, termasuk lampiran': "Everything, with attachments",
+  'Kira-kira {0}': "About {0}",
+  'Tanpa lampiran': "Without attachments",
+  'Lebih kecil dan cepat': "Smaller and faster",
+  'Muat turun backup': "Download backup",
+  'Admin lain diberitahu setiap kali backup diambil. Simpan fail ini di tempat yang selamat.': "Other admins are told each time a backup is taken. Keep this file somewhere safe.",
+  'Apa yang ada di dalam': "What's inside",
+  'Setiap project': "Each project",
+  'Kerja, komen, masa dan sejarah': "Tasks, comments, time and history",
+  'Buka dalam mana-mana browser': "Opens in any browser",
+  'Ikut kod kerja': "Sorted by task code",
+  'Tidak disertakan': "Not included",
+  'Ahli, cuti dan log audit': "People, holidays and audit log",
+  'Semua data dalam JSON, untuk sistem lain': "All data as JSON, for other systems",
+  'Password, kunci API dan token sambungan tidak disertakan.': "Passwords, API keys and connection tokens are not included.",
+  'Backup sebelum ini': "Earlier backups",
+  'Anda': "You",
+  'Muat turun semua data': "Download all data",
+  'Baca saya': "Read me",
+  'Backup {0} dari Selaras': "Backup of {0} from Selaras",
+  'Diambil pada {0} oleh {1}': "Taken on {0} by {1}",
+  'Dikemas kini {0} oleh {1}': "Updated {0} by {1}",
+  'Fail yang tertinggal': "Files left out",
+  'Lampiran tidak disertakan. Senarainya ada dalam data/files.json.': "Attachments are not included. They are listed in data/files.json.",
+  'Project: satu folder untuk setiap project, dengan kerja dalam Excel, dokumen dan lampiran.': "Project: one folder for each project, with tasks in Excel, documents and attachments.",
+  'data: semua data dalam JSON, untuk dipindahkan ke sistem lain.': "data: all data as JSON, for moving to another system.",
+  'gambar': "images",
+  'mengandungi virus': "contains a virus",
+  'tiada pada server': "missing on the server",
+  'Syarikat.xlsx: ahli, cuti dan log audit.': "Company.xlsx: people, holidays and audit log.",
+
   'Log masuk semula dahulu?': "Log in again first?",
 
 
@@ -826,6 +865,12 @@ export const EN: Record<string, string> = {
 }
 // Teks yang dijana server (ralat, sejarah, alert). Disimpan dalam BM, diterjemah semasa paparan.
 export const SERVER: [string, string][] = Object.entries({
+
+  'muat turun backup penuh': "downloaded a full backup",
+  'muat turun backup tanpa lampiran': "downloaded a backup without attachments",
+  '{0} muat turun backup syarikat.': "{0} downloaded a company backup.",
+  'Link muat turun ini sudah digunakan. Tekan butang sekali lagi.': "This download link was already used. Press the button again.",
+
 
   'Lihat sahaja': "View only",
   'Tetamu': "Guest",

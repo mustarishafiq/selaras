@@ -31,7 +31,7 @@ export async function seat(t: DB, org: number, uid: number, fail: (n: 403, m: st
   if (s.on && s.used >= s.people && !(await t.q('SELECT 1 FROM memberships WHERE org_id=$1 AND user_id=$2 AND NOT guest', [org, uid])).length) fail(403, 'Pelan syarikat ini sudah penuh. Minta admin naik taraf pelan dahulu.')
 }
 // Selepas tempoh tamat, syarikat yang melebihi had pelan percuma hanya boleh membaca, membayar dan mengurus ahli.
-const FREE_PATHS = /^\/api\/(auth|me|billing|platform|members|notifications|push|keys)(\/|$)/
+const FREE_PATHS = /^\/api\/(auth|me|billing|platform|members|notifications|push|keys|org\/backup)(\/|$)/
 export const LOCKED = 'Pelan syarikat sudah tamat, jadi buat masa ini hanya boleh membaca. Admin boleh sambung pelan di Tetapan.'
 export async function barred(db: DB, org: number, method: string, path: string) { return !['GET', 'HEAD'].includes(method) && !FREE_PATHS.test(path) && (await standing(db, org)).locked }
 

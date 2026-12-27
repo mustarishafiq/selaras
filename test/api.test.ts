@@ -2,6 +2,7 @@ import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { addDays, openDb, today, type DB } from '../server/db.ts'
 import { createScan } from '../server/scan.ts'
+import { DATA, LEFT, zipStream } from '../server/backup.ts'
 import { recorded } from '../server/audit.ts'
 import { totp } from '../server/two.ts'
 import { createApp } from '../server/app.ts'
@@ -24,7 +25,8 @@ import { createBilling, type Billing } from '../server/billing.ts'
 import { billplzSign, byName, dokuSign } from '../server/gateways.ts'
 import { signed } from '../server/webhooks.ts'
 import { createServer } from 'node:net'
-import { mkdtempSync, readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -971,4 +973,24 @@ test('log audit: perubahan akses, tetapan dan pemadaman direkod, admin sahaja bo
   // Setiap laluan yang mengubah sesuatu mesti direkod, atau disenaraikan di sini sebagai kerja harian biasa.
   const daily = /^\/api\/(auth|invites\/|platform|billing|pay|push|notifications|feeds|views|timer|time|links|schedule|requests|approvals|items|guide|telegram\/test|wa\/test|mail\/test|webhooks\/\d+\/(test|sends)|hooks|repo|repeats\/\d+$|docs|boards(\/\d+)?$|me(\/(google|phone.*|telegram|passkeys\/options|two\/(setup|codes)))?$|projects\/\d+\/(items.*|docs|pull|repeats|sprints.*|releases.*)$)/
   for (const r of app.routes) { if (['GET', 'ALL'].includes(r.method) || !r.path.startsWith('/api/') || /\/v1|\*/.test(r.path)) continue; const u = r.path.replace(/:\w+(\{[^}]*\})?/g, '1'); assert.ok(recorded(r.method, u) || daily.test(u) && !(r.method === 'DELETE' && /docs|boards|sprints|releases|repeats/.test(u)) || r.path === '/api/items/:id', `${r.method} ${r.path} tidak direkod`) }
+})
+
+test('backup: ZIP lengkap untuk admin sahaja, tanpa rahsia, link sekali guna', async () => {
+  const p = await mk('umum', 'BKP'), i = await admin('POST', `/projects/${p.id}/items`, { title: 'Kerja <b>backup</b>' }), dir = mkdtempSync(join(tmpdir(), 'bk-')); await admin('POST', `/items/${i.id}/comments`, { body: 'Komen backup' })
+  const up = await raw(await cookieOf('a@x.test'), 'POST', `/items/${i.id}/files?name=${encodeURIComponent('Resit: Mac é.txt')}`, 'isi fail backup'); assert.equal(up.status, 200)
+  const d = await admin('POST', `/projects/${p.id}/docs`, { title: 'Minit: A/B', body: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '<script>x</script>' }] }] } }); assert.ok(d.id)
+  const op = await outsider('POST', '/projects', { template: 'umum', name: 'Luar', key: 'LUR', visibility: 'org' }); await outsider('POST', `/projects/${op.id}/items`, { title: 'Milik syarikat lain' })
+  const s = await joinOrg('bk@x.test'); await s('GET', '/org/backup', undefined, 403); await s('POST', '/org/backup', { files: true }, 403); const n = await admin('GET', '/org/backup'); assert.ok(n.items > 0 && n.bytes > 0)
+  const take = async (files: boolean) => { const { url } = await admin('POST', '/org/backup', { files }), get = () => app.request(url, { headers: { cookie: jar } }), jar = await cookieOf('a@x.test'), r = await get(); assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition')!, /Selaras .*\.zip/); const f = join(dir, files + '.zip'); writeFileSync(f, Buffer.from(await r.arrayBuffer())); assert.equal((await get()).status, 404, 'link sekali guna')
+    return JSON.parse(execFileSync('python3', ['-I', '-c', "import zipfile,sys,json;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(json.dumps({n:z.read(n).decode('utf-8','replace') if not n.endswith('.xlsx') else '' for n in z.namelist()}))", f], { maxBuffer: 1e9 }).toString()) as Record<string, string> }
+  const z = await take(true), html = Object.entries(z).find(([k]) => k.includes("(BKP)") && k.endsWith('.html'))![1], names = Object.keys(z), at = names.find(x => x.endsWith('.txt') && x.includes('/BKP-1/'))!; assert.equal(z[at], 'isi fail backup'); assert.ok(html.includes('&#60;script') && !html.includes('<script')); assert.ok(!/[:<>"|?*]/.test(names.join(''))); assert.equal(new Set(names.map(x => x.toLowerCase())).size, names.length)
+  assert.ok(names.some(x => /^Project\/.* \(BKP\)\/.*\.xlsx$/.test(x)) && names.some(x => /^Project\/.* \(BKP\)\/.*\.html$/.test(x))); assert.ok(JSON.parse(z['data/comments.json']).some((x: any) => x.body === 'Komen backup')); assert.ok(!JSON.parse(z['data/projects.json']).some((x: any) => x.org_id))
+  const flat = names.filter(x => x.startsWith('data/')).map(x => z[x]).join(''); for (const w of ['password_hash', 'token', 'secret', '"hash"', '"phone"', '"key":"' + (await db.q('SELECT key FROM files LIMIT 1'))[0].key]) assert.ok(!flat.includes(w + '"') && !flat.includes('"' + w), w)
+  const other = (await db.q('SELECT name FROM orgs ORDER BY id DESC LIMIT 1'))[0].name, theirs = await db.q('SELECT i.id FROM items i JOIN projects p ON p.id=i.project_id WHERE p.org_id<>(SELECT org_id FROM projects WHERE id=$1)', [p.id]), mine = new Set(JSON.parse(z['data/items.json']).map((x: any) => x.id)); assert.ok(other && theirs.length && !theirs.some((x: any) => mine.has(x.id)))
+  const small = Object.keys(await take(false)); assert.ok(!small.some(x => x.includes('/BKP-1/'))); assert.equal((await admin('GET', '/audit')).rows[0].text, 'muat turun backup tanpa lampiran')
+  // Jadual baru mesti dimasukkan ke dalam backup atau ditinggalkan dengan sengaja.
+  const tables = (await db.q("SELECT table_name t FROM information_schema.tables WHERE table_schema='public'")).map((x: any) => x.t).sort(); assert.deepEqual([...Object.keys(DATA), ...LEFT].sort(), tables)
+  // ZIP64: had dikecilkan supaya laluan fail melebihi 4 GB turut diuji.
+  const big = join(dir, 'big.zip'), parts: Uint8Array[] = []; for await (const b of zipStream((async function* () { yield { name: 'a.txt', data: 'satu' }; yield { name: 'b/é.txt', data: 'dua' } })(), 1)) parts.push(b); writeFileSync(big, Buffer.concat(parts))
+  assert.equal(execFileSync('python3', ['-I', '-c', "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(z.read('a.txt').decode()+z.read('b/é.txt').decode())", big]).toString().trim(), 'satudua'); rmSync(dir, { recursive: true })
 })

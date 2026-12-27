@@ -19,6 +19,7 @@ const R: [string, RegExp, (x: X) => Promise<Row[]> | Row[]][] = [
   ['POST', /^\/api\/members\/(\d+)\/reset$/, async x => [['akses', `buat link reset password untuk ${await x.one('users', x.m[1])}`]]],
   ['DELETE', /^\/api\/members\/(\d+)\/two$/, async x => [['akses', `buang 2FA dan passkey ${await x.one('users', x.m[1])}`]]],
   ['PUT', /^\/api\/org\/security$/, x => [['akses', x.b.need_two ? 'wajibkan 2FA untuk semua staff' : 'tidak lagi wajibkan 2FA']]],
+  ['POST', /^\/api\/org\/backup$/, x => [['akses', x.b.files ? 'muat turun backup penuh' : 'muat turun backup tanpa lampiran']]],
   ['POST', /^\/api\/me\/two$/, () => [['akses', 'hidupkan 2FA sendiri']]], ['POST', /^\/api\/me\/two\/off$/, () => [['akses', 'matikan 2FA sendiri']]],
   ['POST', /^\/api\/me\/password$/, () => [['akses', 'tukar password sendiri']]], ['POST', /^\/api\/me\/passkeys$/, () => [['akses', 'tambah passkey sendiri']]],
   ['DELETE', /^\/api\/me\/passkeys\//, () => [['akses', 'buang passkey sendiri']]], ['DELETE', /^\/api\/me\/google$/, () => [['akses', 'buang log masuk Google sendiri']]],

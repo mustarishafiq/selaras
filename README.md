@@ -254,6 +254,17 @@ Menu tiga titik pada project, **Import kerja**. Fail dibaca dalam browser; hanya
 - Automation tidak dijalankan. Setiap penerima dapat satu alert ringkas, dan kerja yang memang sudah lewat semasa import tidak dihantar alert lewat.
 - Export mengikut tapisan yang sedang dipakai. Halaman Cari mengeksport sehingga 5,000 kerja merentas project.
 
+## Backup
+
+Di Tetapan, tab **Backup** (admin sahaja). Satu butang memuat turun satu fail ZIP:
+
+- Satu folder untuk setiap project: kerja, komen, masa dan sejarah dalam Excel, dokumen sebagai HTML, dan semua lampiran ikut kod kerja.
+- Ahli, cuti dan log audit dalam Excel, serta semua data dalam JSON untuk dipindahkan ke sistem lain.
+- Password, kunci API, token sambungan dan nombor phone tidak disertakan. Fail yang mengandungi virus ditinggalkan dan disenaraikan.
+- Setiap backup direkod dalam log audit, dan admin lain diberitahu. Backup boleh diambil walaupun pelan sudah tamat.
+- ZIP ini ialah salinan untuk syarikat, bukan untuk memulihkan server. Untuk server, backup database dengan `pg_dump` dan salin folder `FILES_DIR`.
+- Lajur yang disertakan ditulis dalam `server/backup.ts`. Ujian gagal kalau jadual baru tidak dimasukkan atau ditinggalkan dengan sengaja.
+
 ## Pelan dan bayaran
 
 Bayaran ditutup secara asal, jadi semua syarikat boleh guna Selaras tanpa had. Buka hanya kalau anda menjualnya kepada syarikat lain.

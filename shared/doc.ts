@@ -41,3 +41,28 @@ export function kit(k: Kit, en: boolean, d: string): { title: string; body: N } 
   if (k === 'putus') return { title: x('Keputusan: ', 'Decision: '), body: doc(h(x('Soalan', 'Question')), p(), h(x('Pilihan', 'Options')), tb([[x('Pilihan', 'Option'), x('Kelebihan', 'Pros'), x('Kekurangan', 'Cons')], ['A', '', ''], ['B', '', '']]), h(x('Keputusan dan sebab', 'Decision and reason')), p()) }
   return { title: x('Panduan ahli baru', 'New member guide'), body: doc(p(x('Selamat datang! Ini perkara yang perlu diselesaikan pada minggu pertama.', 'Welcome! Here is what to finish in your first week.')), h(x('Hari pertama', 'First day')), li('taskList', [x('Dapatkan akses ke sistem', 'Get access to the systems'), x('Kenal ahli team', 'Meet the team')]), h(x('Minggu pertama', 'First week')), li('taskList', ['', '']), h(x('Orang untuk dihubungi', 'People to contact')), tb([[x('Nama', 'Name'), x('Untuk apa', 'For what')], ['', '']])) }
 }
+// HTML untuk dibuka di luar Selaras. Semua teks dilepaskan (escape), dan hanya nod dalam NODES yang dikenali.
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+export function docHtml(n: N, img: (id: number, alt: string) => string): string {
+  const a = n.attrs ?? {}, kids = () => (n.content ?? []).map(c => docHtml(c, img)).join(''), wrap = (t: string, x = '') => `<${t}${x}>${kids()}</${t}>`
+  switch (n.type) {
+    case 'text': return (n.marks ?? []).reduce((s, m) => m.type === 'link' ? safeHref(m.attrs?.href) ? `<a href="${esc(m.attrs.href)}">${s}</a>` : s : ({ bold: `<strong>${s}</strong>`, italic: `<em>${s}</em>`, underline: `<u>${s}</u>`, strike: `<s>${s}</s>`, code: `<code>${s}</code>` } as Record<string, string>)[m.type] ?? s, esc(n.text ?? ''))
+    case 'paragraph': return wrap('p')
+    case 'heading': return wrap('h' + (1 + (+a.level || 1)))
+    case 'bulletList': return wrap('ul')
+    case 'orderedList': return wrap('ol', a.start > 1 ? ` start="${+a.start}"` : '')
+    case 'taskList': return wrap('ul', ' class="task"')
+    case 'listItem': return wrap('li')
+    case 'taskItem': return `<li>${a.checked ? '☑' : '☐'} <div>${kids()}</div></li>`
+    case 'blockquote': return wrap('blockquote')
+    case 'codeBlock': return `<pre><code>${kids()}</code></pre>`
+    case 'horizontalRule': return '<hr>'
+    case 'hardBreak': return '<br>'
+    case 'table': return wrap('table')
+    case 'tableRow': return wrap('tr')
+    case 'tableCell': case 'tableHeader': return wrap(n.type === 'tableCell' ? 'td' : 'th', (a.colspan > 1 ? ` colspan="${+a.colspan}"` : '') + (a.rowspan > 1 ? ` rowspan="${+a.rowspan}"` : ''))
+    case 'image': return img(+String(a.src).split('/').pop()!, String(a.alt ?? ''))
+    case 'kerja': return `<b>${esc(`${a.code} ${a.title}`)}</b>`
+    default: return kids()
+  }
+}
